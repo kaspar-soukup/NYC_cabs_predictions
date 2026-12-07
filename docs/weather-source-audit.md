@@ -1,0 +1,19 @@
+# Weather source audit
+
+## Previous-hour observations
+
+The Iowa Environmental Mesonet's [ASOS archive](https://mesonet.agron.iastate.edu/request/download.phtml?network=NY_ASOS) provides Central Park station NYC (40.7790 N, 73.9693 W), temperature in °C and one-hour precipitation in inches, convertible to mm. A sample retrieved December 7, 2026 for July 1, 2023 contains the 00:51 UTC report with 23.89 °C and 0.00 inches. The `valid` field is the observation time, not an independently recorded availability time. The archive combines multiple sources and syncs real-time ingest every ten minutes; those statements do not establish when this historical record was actually available. The user explicitly accepts the assumption of availability by the forecast cutoff; operational latency is not verified.
+
+The [IEM precipitation timing documentation](https://mesonet.agron.iastate.edu/ASOS/precipnote.phtml) explains that an hourly report covers a rolling hour ending shortly after the reported minute. The 00:51 observation therefore does not cover exactly 00:00–01:00 UTC. [NWS](https://www.weather.gov/lot/weather_observations_faq) says hourly METARs are generally disseminated a few minutes before the hour, but that general practice is not a verified historical delivery timestamp for the sample.
+
+The December 2022–December 2024 download, `data/raw/tlc/central_park_asos_202212_202412.csv`, retrieved December 7, 2026, has SHA-256 `bde1bbab7ff390088942b42d6662ed9524bede1d50087776fbcface04e43bc90`. It includes January 1, 2025 UTC to cover December 31 in New York. Within December 1, 2022–December 31, 2024 UTC it contains 18,272 reports in 18,266 distinct UTC hours out of 18,288 hours (22 hours absent); six hours have duplicate reports. There are 26 missing temperature reports and 850 trace precipitation reports; trace is an amount below the reporting threshold, not a measured zero. These counts describe raw reports before choosing the latest report in each hour.
+
+## Earlier forecast-source investigation
+
+The intended study covers December 2022–December 2024. Candidate point for an NYC-wide series: 40.7128° N, 74.0060° W. Desired hourly variables are 2 m temperature (°C) and precipitation (mm), with UTC valid, model initialization and independently established availability times.
+
+* [Open-Meteo Single Runs](https://open-meteo.com/en/docs/single-runs-api): individual ECMWF IFS runs are available only from March 14, 2024 and are described as Cycle 49R1 hindcasts; other models start April 2, 2026. This does not cover the study, and a hindcast is not evidence of an operational forecast available at its nominal historical cutoff. Its run parameter is initialization, not public availability. Typical 4–6 hour global-model processing times are not a verified upper bound for individual historical runs.
+* [Open-Meteo Historical Forecast](https://open-meteo.com/en/docs/historical-forecast-api) stitches runs, so the stated coverage does not establish each value's run or historical availability. [Previous Runs](https://open-meteo.com/en/docs/previous-runs-api) reports most models from January 2024, with an earlier GFS exception for 2 m temperature, but does not establish complete 2022–2024 coverage for both requested variables or per-value availability.
+* [NCAR GDEX GFS 0.25°](https://gdex.ucar.edu/datasets/d084001/) lists 2022–2024 global operational forecasts with air temperature and precipitation and runs at 00, 06, 12 and 18 UTC. It describes forecast grids at three-hour intervals, and an AWS copy. Hourly value construction, actual file coverage, extraction units and historical availability times are not yet verified. This is a candidate, not an approved input.
+
+No forecast valid/run/availability triple was verified; initialization time or typical processing delay would not prove availability. This forecast investigation was superseded by the user-approved observation approach above. Audit accessed December 7, 2026.

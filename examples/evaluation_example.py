@@ -1,4 +1,4 @@
-"""Run from the repository root: python -m examples.evaluation_example."""
+"""Demonstrate common-row service comparisons: python -m examples.evaluation_example."""
 import numpy as np
 import pandas as pd
 from sklearn.dummy import DummyRegressor
@@ -9,27 +9,30 @@ from src import evaluate
 
 
 def main():
-    # Independent eligibility and actuals fixture, including lag history.
     hours = pd.date_range("2022-12-01 12:00Z", "2023-11-30 12:00Z", freq="D")
     rows = pd.DataFrame([(hour, zone) for hour in hours for zone in (1, 2, 3)], columns=["hour_utc", "zone_id"])
-    rows["target"] = "pickups"
     rows["borough"] = "Example"
     rows["actual"] = rows.zone_id + rows.hour_utc.dt.day_of_week
-    rows["feature"] = rows.zone_id.astype(float)
-
-    batches = []
+    rows["feature_version"] = "v1"
+    rows["yellow_history"] = rows.zone_id.astype(float)
+    rows["fhvhv_history"] = rows.hour_utc.dt.day_of_week.astype(float)
+    scores = []
     for fold, train, validation in evaluate.validation_splits(rows):
-        model = make_pipeline(SimpleImputer(), DummyRegressor())
-        model.fit(rows.iloc[train][["feature"]], np.log1p(rows.iloc[train].actual))
-        prediction_rows = rows.iloc[validation]
-        batches.append(evaluate.prediction_batch(prediction_rows, model.predict(prediction_rows[["feature"]]), fold))
-    predictions = pd.concat(batches, ignore_index=True)
-    tables = evaluate.score(predictions, data=rows)
-    print(tables["scores"].to_string(index=False))
-    figure, _ = evaluate.plot_day(predictions, day="2023-07-01", target="pickups", fold="1", zones=[1, 2, 3], data=rows)
-    figure.savefig("/tmp/taxi-evaluation-example.png")
-    print("Plot: /tmp/taxi-evaluation-example.png")
-    return tables
+        train_rows = rows.iloc[train]
+        test_rows = rows.iloc[validation].reset_index(drop=True)
+        for name, columns in [("own", ["yellow_history"]), ("cross", ["yellow_history", "fhvhv_history"])]:
+            model = make_pipeline(SimpleImputer(), DummyRegressor())
+            model.fit(train_rows[columns], np.log1p(train_rows.actual))
+            prediction = test_rows[["hour_utc", "zone_id"]].copy()
+            prediction["y_pred_log"] = model.predict(test_rows[columns])
+            report = evaluate.score(prediction, test_rows, target="yellow", fold=fold, history=rows)
+            result = report["scores"].query("population == 'all' and model == 'model'").iloc[0]
+            scores.append({"experiment": name, "fold": fold, "n": result.n, "rmse": result.rmse})
+    result = pd.DataFrame(scores)
+    for name, group in result.groupby("experiment"):
+        pooled = np.sqrt(np.sum(group.n * group.rmse ** 2) / group.n.sum())
+        print(f"{name}: pooled count RMSE {pooled:.3f}")
+    return result
 
 
 if __name__ == "__main__":

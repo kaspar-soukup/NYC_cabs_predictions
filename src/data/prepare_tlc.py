@@ -73,7 +73,7 @@ def build_hourly(months, pilot):
         )
     start, end = study_window(pilot)
     PROCESSED.mkdir(parents=True, exist_ok=True)
-    suffix = "_pilot" if pilot else ""
+    suffix = "_pilot" if pilot else "_arrivals_v1"
     path = PROCESSED / f"tlc_pickups_hourly{suffix}.parquet"
     with TemporaryDirectory(dir=PROCESSED) as temporary, connect() as db:
         db.execute("SET temp_directory = ?", [str(Path(temporary) / "spill")])

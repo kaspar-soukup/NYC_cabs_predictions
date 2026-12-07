@@ -19,7 +19,9 @@ PICKUP_TOTAL_COLUMNS = ("pickups", "pickups_fhvhv", *(f"pickups_{group}" for gro
 PICKUP_COUNT_COLUMNS = tuple(
     f"{column}{period}" for column in PICKUP_TOTAL_COLUMNS for period in PICKUP_PERIODS
 )
-ARRIVAL_DURATION_COLUMNS = ("arrival_avg_duration_seconds",)
+ARRIVAL_SERVICES = ("yellow", "green", "fhvhv")
+ARRIVAL_COUNT_COLUMNS = ("dropoffs", *(f"dropoffs_{s}" for s in ARRIVAL_SERVICES))
+ARRIVAL_DURATION_COLUMNS = ("arrival_avg_duration_seconds", *(f"arrival_avg_duration_seconds_{s}" for s in ARRIVAL_SERVICES))
 ARRIVAL_DURATION_TYPE = "BIGINT"
 
 
@@ -72,11 +74,18 @@ INVALID_TIMESTAMP_ORDER = """
 
 
 def aggregate_arrivals(db, start, end):
+    service_aggregates = ",\n               ".join(
+        f"count(*) FILTER (WHERE service = '{s}') AS dropoffs_{s}, "
+        f"round(sum(miles * seconds) FILTER (WHERE service = '{s}') / "
+        f"nullif(sum(miles) FILTER (WHERE service = '{s}' AND seconds IS NOT NULL), 0)) "
+        f"AS arrival_avg_duration_seconds_{s}"
+        for s in ARRIVAL_SERVICES
+    )
     db.execute(f"""
         CREATE TEMP TABLE local_dropoffs AS
         WITH arrivals AS (
             SELECT date_trunc('hour', t.dropoff_at) AS hour_local, z.zone_id,
-                   t.trip_miles AS miles,
+                   t.trip_miles AS miles, t.service,
                    CASE WHEN t.service = 'fhvhv' THEN t.reported_seconds
                         WHEN t.service IN ('yellow', 'green') THEN
                             epoch(t.dropoff_at - t.pickup_at) + p.offset_seconds - d.offset_seconds
@@ -91,7 +100,8 @@ def aggregate_arrivals(db, start, end):
         )
         SELECT hour_local, zone_id, count(*) AS dropoffs,
                round(sum(miles * seconds) / nullif(sum(miles) FILTER (WHERE seconds IS NOT NULL), 0))
-                   AS arrival_avg_duration_seconds
+                   AS arrival_avg_duration_seconds,
+               {service_aggregates}
         FROM arrivals GROUP BY hour_local, zone_id
     """, [start, end])
 
@@ -140,6 +150,10 @@ def hourly_pickup_query(db, start, end):
         f"CASE WHEN NOT c.repeated THEN d.{column}::{ARRIVAL_DURATION_TYPE} END AS {column}"
         for column in ARRIVAL_DURATION_COLUMNS
     )
+    arrivals = ",\n               ".join(
+        f"CASE WHEN NOT c.repeated THEN coalesce(d.{column}, 0) END AS {column}"
+        for column in ARRIVAL_COUNT_COLUMNS
+    )
     return f"""
         WITH zone_hour AS (
             SELECT hour_local, zone_id, {aggregates}
@@ -148,7 +162,7 @@ def hourly_pickup_query(db, start, end):
         )
         SELECT c.hour_utc, c.hour_local, z.zone_id,
                c.repeated AS is_ambiguous_local_hour, {counts},
-               CASE WHEN NOT c.repeated THEN coalesce(d.dropoffs, 0) END AS dropoffs,
+               {arrivals},
                {durations}
         FROM clock c CROSS JOIN zones z
         LEFT JOIN zone_hour p USING (hour_local, zone_id)
@@ -183,13 +197,14 @@ def validate_hourly_pickups(db, path, rows):
         for period in PICKUP_PERIODS
     ]
     invalid_counts = " OR ".join([*hourly_checks, *group_checks])
-    nullable_counts = ", ".join((*PICKUP_COUNT_COLUMNS, "dropoffs", *ARRIVAL_DURATION_COLUMNS))
+    nullable_counts = ", ".join((*PICKUP_COUNT_COLUMNS, *ARRIVAL_COUNT_COLUMNS, *ARRIVAL_DURATION_COLUMNS))
+    arrival_check = "dropoffs IS DISTINCT FROM " + " + ".join(f"dropoffs_{s}" for s in ARRIVAL_SERVICES)
     pickups, dropoffs, invalid = db.execute(f"""
         SELECT coalesce(sum(pickups), 0), coalesce(sum(dropoffs), 0),
                count(*) FILTER (
                    WHERE CASE WHEN is_ambiguous_local_hour THEN
                        coalesce({nullable_counts}) IS NOT NULL
-                   ELSE dropoffs IS NULL OR {invalid_counts}
+                   ELSE dropoffs IS NULL OR {arrival_check} OR {invalid_counts}
                    END
                )
         FROM read_parquet(?)

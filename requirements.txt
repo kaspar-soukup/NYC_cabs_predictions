@@ -4,3 +4,5 @@ numpy>=1.24
 matplotlib>=3.7
 pyarrow>=14
 scikit-learn>=1.4
+shapely>=2,<3
+pyshp>=2.3,<4

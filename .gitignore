@@ -16,7 +16,6 @@ __pycache__/
 /models/*
 /reports/figures/*
 !/data/raw/.gitkeep
-!/data/interim/.gitkeep
 !/data/processed/.gitkeep
 !/models/.gitkeep
 !/reports/figures/.gitkeep

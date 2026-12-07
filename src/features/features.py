@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from src.data.holidays import is_federal_holiday
+from src.features.holidays import is_federal_holiday
 
 
 def calendar_base(db):

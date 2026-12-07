@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.data.weather import previous_hour_weather, weather_coverage
+from src.features.weather import previous_hour_weather, weather_coverage
 
 
 class WeatherTest(unittest.TestCase):

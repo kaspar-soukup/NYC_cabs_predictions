@@ -2,7 +2,7 @@ import unittest
 
 import duckdb
 
-from src.data.features import calendar_base, demand_history, nearby_arrivals
+from src.features.features import calendar_base, demand_history, nearby_arrivals
 
 
 class CalendarTest(unittest.TestCase):

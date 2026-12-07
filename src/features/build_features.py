@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 import duckdb
 
 from src.data.aggregate_tlc import ARRIVAL_COUNT_COLUMNS, ARRIVAL_DURATION_COLUMNS, PICKUP_COUNT_COLUMNS
-from src.data.features import calendar_base, demand_history, nearby_arrivals
-from src.data.weather import previous_hour_weather, weather_coverage
+from src.features.features import calendar_base, demand_history, nearby_arrivals
+from src.features.weather import previous_hour_weather, weather_coverage
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data/raw/tlc"

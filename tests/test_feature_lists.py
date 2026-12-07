@@ -1,6 +1,6 @@
 import unittest
 
-from src.data.feature_lists import COMMON_FEATURES, YELLOW_HISTORY, RIDEHAIL_HISTORY, COMBINED_FEATURES
+from src.features.feature_lists import COMMON_FEATURES, YELLOW_HISTORY, RIDEHAIL_HISTORY, COMBINED_FEATURES
 
 
 class FeatureListsTest(unittest.TestCase):

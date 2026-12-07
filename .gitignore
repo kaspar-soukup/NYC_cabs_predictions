@@ -1,0 +1,22 @@
+# Local environments and Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.DS_Store
+
+# Data and generated model artifacts
+/data/raw/*
+/data/interim/*
+/data/processed/*
+/models/*
+/reports/figures/*
+!/data/raw/.gitkeep
+!/data/interim/.gitkeep
+!/data/processed/.gitkeep
+!/models/.gitkeep
+!/reports/figures/.gitkeep

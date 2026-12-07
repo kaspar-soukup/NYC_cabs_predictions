@@ -16,6 +16,8 @@ Use New York local dates for split boundaries and `hour_utc` and `zone_id` to al
 
 Fit the model and all learned preprocessing on each fold's training period. Use only information available at each forecast cutoff. Lock the feature sets and model settings, refit on January–December 2023, and evaluate on January–December 2024.
 
+Import the evaluation package with `from src import evaluate`. Use `evaluate.validation_splits` and `evaluate.final_test_split` for positional indices. The historical mean is a separate model fitted on the training split. Use `evaluate.plot_day` for one local day across three zones. The provisional shared-row contract is documented in [docs/evaluation-data-contract.md](docs/evaluation-data-contract.md).
+
 ## Prediction rows
 
 For each model run, pass the evaluation package a table with `target`, `fold`, `hour_utc`, `zone_id`, and `y_pred_log`. Copy `hour_utc` and `zone_id` from the rows sent to the model's prediction function.

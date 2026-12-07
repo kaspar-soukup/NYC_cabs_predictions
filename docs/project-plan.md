@@ -6,12 +6,14 @@ Predict next-hour pickups for each NYC taxi zone. The hourly trip data is ready.
 
 **Person 2** gives the team two functions that take the same prediction table. Saved prediction files are optional.
 
-- `evaluate.score(predictions)` matches the predictions to actual pickups by target, zone, and hour. It checks that each expected row appears once and returns scores by fold, pooled RMSE, and error breakdowns.
-- `evaluate.plot_days(predictions, *, day=None, seed=0)` shows three days side by side. Each chart has three lines for actual pickups, the model, and the last-week benchmark. The charts share axes and use the same zones for all three lines. Pass a date to show it with the two nearest available days, or use a seed to pick three days reproducibly.
-- **Historical mean.** For a given zone and hour of the week, use its average training target at that weekday and hour. This is one of the five required models.
-- **Last-week benchmark (weekly seasonal naive).** Use the actual pickup count from the same zone 168 hours earlier. For example, use last Tuesday's 10 a.m. count to predict this Tuesday at 10 a.m. Score it with the same function and show it on the three-day plot.
+Import the package from the project root with `from src import evaluate`.
 
-Person 2 can test the functions on a small example while Person 1 builds the shared features.
+- `evaluate.score(predictions)` matches the predictions to actual pickups by target, zone, and hour. It checks that each expected row appears once and returns scores by fold, pooled RMSE, and error breakdowns.
+- `evaluate.plot_day(predictions, day=..., target=..., fold=..., zones=None, seed=0)` shows one local day in three zone panels. Each chart shows actual pickups, the model, and the last-week benchmark, with shared axes. Select three zones or use a seed for reproducible selection.
+- **Historical mean.** For a given zone and hour of the week, use its average training target at that weekday and hour. This is one of the five required models.
+- **Last-week benchmark (weekly seasonal naive).** Use the actual pickup count from the same zone 168 elapsed hours earlier. Score it on common rows and show it on the three-zone plot.
+
+Use `evaluate.validation_splits` and `evaluate.final_test_split` for positional splits, and fit all preprocessing inside each training fold. Person 2 can test the functions on a small example while Person 1 builds the shared features; see the [provisional data contract](evaluation-data-contract.md).
 
 ## 2. Build the shared features
 
@@ -37,7 +39,7 @@ Each owner runs the folds for their model, calls the shared scoring function, an
 1. **Combined demand.** Run all five models and the last-week benchmark. Choose settings by pickup-count RMSE across the five validation folds.
 2. **Does the other service's data help?** In the proposed study, each owner reruns their feature-based models for yellow taxi and for high-volume ride-hail. For each target, run once with that service's data and again with the other service's past activity added. Keep the settings, rows, folds, weather, and calendar inputs the same. **Person 3 collects the two RMSE scores for each model and target and puts them in one table with the change in RMSE.** Person 2 adds the historical-mean reference for each target. Use drop-offs and trip duration in these runs only where they can be attributed to one service.
 3. **Compare training-set sizes.** The brief asks how accuracy, training time, prediction time, and memory use change with the amount of training data. **Person 4** sets the training windows and collects those results from the model owners. Use the same training end date, validation rows, machine, and thread limit.
-4. **Final test.** Fix the settings, refit on all of 2023, and score all of 2024. Each owner saves their scores, three-day figure, and settings for the report.
+4. **Final test.** Fix the settings, refit on all of 2023, and score all of 2024. Each owner saves their scores, three-zone figure, and settings for the report.
 
 ## 5. Write the report
 

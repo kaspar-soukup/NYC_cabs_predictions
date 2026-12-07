@@ -18,6 +18,5 @@ __pycache__/
 !/data/raw/.gitkeep
 !/data/interim/.gitkeep
 !/data/processed/.gitkeep
-!/data/processed/tlc_pickups_hourly.parquet
 !/models/.gitkeep
 !/reports/figures/.gitkeep

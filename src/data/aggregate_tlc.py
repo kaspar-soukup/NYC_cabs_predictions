@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import holidays
 
 HOUR = timedelta(hours=1)
+DURATION_HISTORY = timedelta(days=35)
 NY = ZoneInfo("America/New_York")
 PICKUP_QUARTERS = """
     count(*) FILTER (WHERE minute(event_at) < 15) AS pickups_q1,
@@ -13,11 +14,20 @@ PICKUP_QUARTERS = """
     count(*) FILTER (WHERE minute(event_at) BETWEEN 30 AND 44) AS pickups_q3,
     count(*) FILTER (WHERE minute(event_at) >= 45) AS pickups_q4
 """
+PICKUP_PERIODS = ("", "_q1", "_q2", "_q3", "_q4")
+HVFHV_GROUPS = ("fhvhv_uber", "fhvhv_lyft", "fhvhv_other")
+PICKUP_GROUPS = ("yellow", "green", *HVFHV_GROUPS)
+PICKUP_TOTAL_COLUMNS = ("pickups", "pickups_fhvhv", *(f"pickups_{group}" for group in PICKUP_GROUPS))
+PICKUP_COUNT_COLUMNS = tuple(
+    f"{column}{period}" for column in PICKUP_TOTAL_COLUMNS for period in PICKUP_PERIODS
+)
+ARRIVAL_DURATION_COLUMNS = ("arrival_avg_duration_seconds",)
+ARRIVAL_DURATION_TYPE = "BIGINT"
 
 
-def make_clock(db, start, end):
+def make_clock(db, start, end, *, history=timedelta(0)):
     """Make the UTC hours and the inverse mapping for unambiguous NY hours."""
-    utc = start.replace(tzinfo=NY).astimezone(timezone.utc)
+    utc = (start - history).replace(tzinfo=NY).astimezone(timezone.utc)
     stop = end.replace(tzinfo=NY).astimezone(timezone.utc)
     utc_hours, local_hours, offsets = [], [], []
     while utc < stop:
@@ -39,6 +49,8 @@ def make_clock(db, start, end):
         CREATE TEMP TABLE local_clock AS
         SELECT hour_local, offset_seconds FROM clock WHERE NOT repeated
     """)
+    if history:
+        db.execute("DELETE FROM clock WHERE hour_local < ?", [start])
 
 
 def load_zone_lookup(db, raw):
@@ -68,34 +80,102 @@ def load_zones(db, raw):
     """)
 
 
+# Keep reversals in the repeated fall-back hour: local timestamps cannot
+# distinguish the two occurrences of that hour. Missing timestamps are kept.
+INVALID_TIMESTAMP_ORDER = """
+    coalesce(dropoff_at < pickup_at AND NOT (
+        month(pickup_at) = 11 AND dayofweek(pickup_at) = 0
+        AND day(pickup_at) <= 7 AND hour(pickup_at) = 1
+        AND pickup_at::DATE = dropoff_at::DATE AND hour(dropoff_at) = 1
+    ), false)
+"""
+
+
+def load_valid_trips(db, files):
+    db.read_parquet([str(path) for path in files]).create_view("raw_trips", replace=True)
+    db.execute(f"CREATE OR REPLACE TEMP VIEW trips AS SELECT * FROM raw_trips WHERE NOT ({INVALID_TIMESTAMP_ORDER})")
+
+
+def aggregate_arrivals(db, start, end):
+    db.execute(f"""
+        CREATE TEMP TABLE local_dropoffs AS
+        WITH arrivals AS (
+            SELECT date_trunc('hour', t.dropoff_at) AS hour_local, z.zone_id,
+                   t.trip_miles AS miles,
+                   CASE WHEN t.service = 'fhvhv' THEN t.reported_seconds
+                        WHEN t.service IN ('yellow', 'green') THEN
+                            epoch(t.dropoff_at - t.pickup_at) + p.offset_seconds - d.offset_seconds
+                   END AS seconds
+            FROM trips t
+            JOIN zones z ON t.dropoff_zone = z.zone_id
+            LEFT JOIN local_clock p ON p.hour_local =
+                CASE WHEN t.service IN ('yellow', 'green') THEN date_trunc('hour', t.pickup_at) END
+            LEFT JOIN local_clock d ON d.hour_local =
+                CASE WHEN t.service IN ('yellow', 'green') THEN date_trunc('hour', t.dropoff_at) END
+            WHERE t.dropoff_at >= ? AND t.dropoff_at < ?
+        )
+        SELECT hour_local, zone_id, count(*) AS dropoffs,
+               round(sum(miles * seconds) / nullif(sum(miles) FILTER (WHERE seconds IS NOT NULL), 0))
+                   AS arrival_avg_duration_seconds
+        FROM arrivals GROUP BY hour_local, zone_id
+    """, [start, end])
+
+
 def hourly_pickup_query(db, files, start, end):
-    db.read_parquet([str(path) for path in files]).create_view("trips")
-    # Count by the recorded pickup time and zone across all four services
+    load_valid_trips(db, files)
     db.execute(f"""
         CREATE TEMP TABLE local_pickups AS
-        SELECT date_trunc('hour', event_at) AS hour_local, z.zone_id,
+        SELECT date_trunc('hour', event_at) AS hour_local, z.zone_id, pickup_group,
                count(*) AS pickups, {PICKUP_QUARTERS}
         FROM (
-            SELECT pickup_at AS event_at, pickup_zone
+            SELECT pickup_at AS event_at, pickup_zone,
+                   CASE WHEN service = 'fhvhv' THEN
+                       CASE license
+                           WHEN 'HV0003' THEN 'fhvhv_uber'
+                           WHEN 'HV0005' THEN 'fhvhv_lyft'
+                           ELSE 'fhvhv_other'
+                       END
+                   ELSE service END AS pickup_group
             FROM trips
             WHERE pickup_at >= ? AND pickup_at < ?
         ) p
         JOIN zones z ON p.pickup_zone = z.zone_id
         GROUP BY ALL
     """, [start, end])
+    aggregate_arrivals(db, start, end)
 
-    # Keep the UTC grid complete and leave ambiguous fall-back counts null
-    return """
+    # Sum each group's counts into its own columns before joining the UTC grid.
+    group_filters = {
+        "pickups": "",
+        "pickups_fhvhv": "FILTER (WHERE starts_with(pickup_group, 'fhvhv_'))",
+        **{f"pickups_{group}": f"FILTER (WHERE pickup_group = '{group}')" for group in PICKUP_GROUPS},
+    }
+    aggregates = ",\n                   ".join(
+        f"(sum(pickups{period}) {group_filters[column]})::BIGINT AS {column}{period}"
+        for column in PICKUP_TOTAL_COLUMNS for period in PICKUP_PERIODS
+    )
+    counts = ",\n               ".join(
+        f"CASE WHEN NOT c.repeated THEN coalesce(p.{column}, 0) END AS {column}"
+        for column in PICKUP_COUNT_COLUMNS
+    )
+    durations = ",\n               ".join(
+        f"CASE WHEN NOT c.repeated THEN d.{column}::{ARRIVAL_DURATION_TYPE} END AS {column}"
+        for column in ARRIVAL_DURATION_COLUMNS
+    )
+    return f"""
+        WITH zone_hour AS (
+            SELECT hour_local, zone_id, {aggregates}
+            FROM local_pickups
+            GROUP BY hour_local, zone_id
+        )
         SELECT c.hour_utc, c.hour_local, z.zone_id,
-               c.repeated AS is_ambiguous_local_hour,
-               CASE WHEN NOT c.repeated THEN coalesce(p.pickups, 0) END AS pickups,
-               CASE WHEN NOT c.repeated THEN coalesce(p.pickups_q1, 0) END AS pickups_q1,
-               CASE WHEN NOT c.repeated THEN coalesce(p.pickups_q2, 0) END AS pickups_q2,
-               CASE WHEN NOT c.repeated THEN coalesce(p.pickups_q3, 0) END AS pickups_q3,
-               CASE WHEN NOT c.repeated THEN coalesce(p.pickups_q4, 0) END AS pickups_q4
+               c.repeated AS is_ambiguous_local_hour, {counts},
+               CASE WHEN NOT c.repeated THEN coalesce(d.dropoffs, 0) END AS dropoffs,
+               {durations}
         FROM clock c CROSS JOIN zones z
-        LEFT JOIN local_pickups p USING (hour_local, zone_id)
-        ORDER BY c.hour_utc, z.zone_id
+        LEFT JOIN zone_hour p USING (hour_local, zone_id)
+        LEFT JOIN local_dropoffs d USING (hour_local, zone_id)
+        ORDER BY z.zone_id, c.hour_utc
     """
 
 
@@ -103,28 +183,45 @@ def validate_hourly_pickups(db, path, rows):
     expected_rows = db.execute("""
         SELECT (SELECT count(*) FROM clock) * (SELECT count(*) FROM zones)
     """).fetchone()[0]
-    expected, ambiguous, unmapped = db.execute("""
-        WITH local_hours AS (SELECT hour_local, count(*) AS occurrences FROM clock GROUP BY 1)
-        SELECT coalesce(sum(pickups) FILTER (WHERE occurrences = 1), 0),
-               coalesce(sum(pickups) FILTER (WHERE occurrences = 2), 0),
-               coalesce(sum(pickups) FILTER (WHERE occurrences IS NULL), 0)
-        FROM local_pickups LEFT JOIN local_hours USING (hour_local)
-    """).fetchone()
-    actual, invalid = db.execute("""
-        SELECT coalesce(sum(pickups), 0),
+    expected_counts = {
+        event: db.execute(f"""
+            WITH local_hours AS (SELECT hour_local, count(*) AS occurrences FROM clock GROUP BY 1)
+            SELECT coalesce(sum({event}) FILTER (WHERE occurrences = 1), 0),
+                   coalesce(sum({event}) FILTER (WHERE occurrences = 2), 0),
+                   coalesce(sum({event}) FILTER (WHERE occurrences IS NULL), 0)
+            FROM local_{event} LEFT JOIN local_hours USING (hour_local)
+        """).fetchone()
+        for event in ("pickups", "dropoffs")
+    }
+    hourly_checks = [
+        f"{column} IS NULL OR {column} IS DISTINCT FROM "
+        + " + ".join(f"{column}{period}" for period in PICKUP_PERIODS[1:])
+        for column in PICKUP_TOTAL_COLUMNS
+    ]
+    group_checks = [
+        f"{column}{period} IS DISTINCT FROM "
+        + " + ".join(f"pickups_{group}{period}" for group in groups)
+        for column, groups in (("pickups", PICKUP_GROUPS), ("pickups_fhvhv", HVFHV_GROUPS))
+        for period in PICKUP_PERIODS
+    ]
+    invalid_counts = " OR ".join([*hourly_checks, *group_checks])
+    nullable_counts = ", ".join((*PICKUP_COUNT_COLUMNS, "dropoffs", *ARRIVAL_DURATION_COLUMNS))
+    pickups, dropoffs, invalid = db.execute(f"""
+        SELECT coalesce(sum(pickups), 0), coalesce(sum(dropoffs), 0),
                count(*) FILTER (
                    WHERE CASE WHEN is_ambiguous_local_hour THEN
-                       coalesce(pickups, pickups_q1, pickups_q2, pickups_q3, pickups_q4) IS NOT NULL
-                   ELSE pickups IS NULL OR
-                       pickups IS DISTINCT FROM pickups_q1 + pickups_q2 + pickups_q3 + pickups_q4
+                       coalesce({nullable_counts}) IS NOT NULL
+                   ELSE dropoffs IS NULL OR {invalid_counts}
                    END
                )
         FROM read_parquet(?)
     """, [str(path)]).fetchone()
-    if rows != expected_rows or actual != expected or invalid:
-        raise ValueError("Hourly pickup grid or counts failed validation")
-    print(f"Reconciled {actual:,} pickups. Local timestamps excluded: "
-          f"{ambiguous:,} repeated-hour and {unmapped:,} nonexistent-hour pickups", flush=True)
+    if (rows != expected_rows or invalid or pickups != expected_counts["pickups"][0]
+            or dropoffs != expected_counts["dropoffs"][0]):
+        raise ValueError("Hourly grid or counts failed validation")
+    for event, (expected, ambiguous, unmapped) in expected_counts.items():
+        print(f"Reconciled {expected:,} {event}. Local timestamps excluded: "
+              f"{ambiguous:,} repeated-hour and {unmapped:,} nonexistent-hour {event}", flush=True)
 
 
 def aggregate(db, files, start, end):
@@ -137,16 +234,16 @@ def aggregate(db, files, start, end):
         CREATE TEMP TABLE audit (
             filename VARCHAR, source_rows BIGINT, pickups BIGINT, dropoffs BIGINT,
             pickups_outside_file_month BIGINT, dropoffs_outside_file_month BIGINT,
-            cross_month_trips BIGINT
+            cross_month_trips BIGINT, invalid_timestamp_order BIGINT
         );
     """)
     window = f">= TIMESTAMP '{start}' AND event_at < TIMESTAMP '{end}'"
     for path in files:
-        db.read_parquet(str(path)).create_view("trips", replace=True)
+        load_valid_trips(db, [path])
         month = path.stem.rsplit("_", 1)[-1] + "-01"
-        db.execute("""
+        db.execute(f"""
             INSERT INTO audit
-            SELECT ?, count(*),
+            SELECT ?, (SELECT count(*) FROM raw_trips),
                    count(*) FILTER (WHERE pickup_zone IS NOT NULL AND pickup_at >= ? AND pickup_at < ?),
                    count(*) FILTER (WHERE dropoff_zone IS NOT NULL AND dropoff_at >= ? AND dropoff_at < ?),
                    count(*) FILTER (
@@ -159,7 +256,8 @@ def aggregate(db, files, start, end):
                    ),
                    count(*) FILTER (
                        WHERE date_trunc('month', pickup_at) <> date_trunc('month', dropoff_at)
-                   )
+                   ),
+                   (SELECT count(*) FROM raw_trips WHERE {INVALID_TIMESTAMP_ORDER})
             FROM trips
         """, [path.name, start, end, start, end, start, end, month, start, end, month])
         db.execute(f"""

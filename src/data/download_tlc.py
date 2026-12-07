@@ -1,4 +1,4 @@
-"""Download NYC TLC monthly Parquet files using curl."""
+"""Download complete NYC TLC trip and taxi zone files using curl."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -8,7 +8,9 @@ from time import sleep
 
 
 BASE_URL = "https://d37ci6vzurychx.cloudfront.net/trip-data"
-SERVICES = ("yellow", "green", "fhv", "fhvhv")
+MISC_URL = BASE_URL.replace("/trip-data", "/misc")
+ZONE_FILES = ("taxi_zone_lookup.csv", "taxi_zones.zip")
+SERVICES = ("yellow", "green", "fhvhv")
 OUTPUT_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "tlc"
 
 # Start in December 2022 to give the January 2023 forecasts lag history
@@ -48,8 +50,9 @@ def fetch(url, destination):
 
 def download(filename):
     print(f"Downloading {filename}", flush=True)
+    base_url = MISC_URL if filename in ZONE_FILES else BASE_URL
     try:
-        fetch(f"{BASE_URL}/{filename}", OUTPUT_DIR / filename)
+        fetch(f"{base_url}/{filename}", OUTPUT_DIR / filename)
     except subprocess.CalledProcessError:
         print(f"Failed: {filename}", flush=True)
         return False
@@ -70,6 +73,7 @@ def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     months = months_for(args, args.include_boundaries)
     filenames = [filename_for(service, month) for month in months for service in SERVICES]
+    filenames.extend(ZONE_FILES)
     pending = [name for name in filenames if not (OUTPUT_DIR / name).is_file()]
     print(f"{len(filenames) - len(pending)} already downloaded, {len(pending)} to fetch", flush=True)
 

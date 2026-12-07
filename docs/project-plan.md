@@ -11,18 +11,18 @@ Predict next-hour pickups for each NYC taxi zone. The hourly trip data is ready.
 - **Historical mean.** For a given zone and hour of the week, use its average training target at that weekday and hour. This is one of the five required models.
 - **Last-week benchmark (weekly seasonal naive).** Use the actual pickup count from the same zone 168 hours earlier. For example, use last Tuesday's 10 a.m. count to predict this Tuesday at 10 a.m. Score it with the same function and show it on the three-day plot.
 
-Person 2 can test the functions on a small example while Person 1 finishes the data.
+Person 2 can test the functions on a small example while Person 1 builds the shared features.
 
 ## 2. Build the shared features
 
 **Person 1** publishes one versioned feature dataset with the rows to score for each target: combined pickups, yellow taxi, and high-volume ride-hail. Combined pickups also include green taxis.
 
-- Start from `data/processed/tlc_pickups_hourly.parquet`. Use `data/processed/tlc_model_hourly.parquet` for the first combined-demand run. See the [README](../README.md) for build commands.
+- Start from `data/processed/tlc_pickups_hourly.parquet`. See the [README](../README.md) for build commands.
 - Check the assignment's feature list and document how each feature is calculated, when it is available, and how missing data and daylight saving are handled. Confirm the weather source and the proposed assumption that a 10 a.m. forecast can use completed trip activity through 9:59 a.m.
 
 ## 3. Build the remaining four models
 
-Start with the existing combined-demand table once the fold dates and prediction format are agreed.
+Start with the shared combined-demand features from step 2 and follow the fold dates and prediction format in AGENTS.md.
 
 | Owner | Models |
 | --- | --- |

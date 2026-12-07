@@ -1,5 +1,4 @@
 import sys
-import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +6,7 @@ from pathlib import Path
 import duckdb
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src/data'))
-from aggregate_tlc import aggregate, aggregate_arrivals, hourly_pickup_query, make_clock
+from aggregate_tlc import aggregate_arrivals, hourly_pickup_query, make_clock
 
 
 class TimestampFilterTest(unittest.TestCase):
@@ -24,36 +23,28 @@ class TimestampFilterTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT arrival_avg_duration_seconds FROM local_dropoffs").fetchone()[0], 106)
         db.close()
 
-    def test_both_aggregations_exclude_only_unexplained_reversals(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'yellow_tripdata_2024-11.parquet'
-            db = duckdb.connect()
-            db.execute("""COPY (SELECT * FROM (VALUES
-                (TIMESTAMP '2024-11-03 00:30:00', TIMESTAMP '2024-11-03 00:40:00'),
-                (TIMESTAMP '2024-11-03 00:50:00', TIMESTAMP '2024-11-03 00:45:00'),
-                (TIMESTAMP '2024-11-03 01:50:00', TIMESTAMP '2024-11-03 01:10:00'),
-                (TIMESTAMP '2024-11-03 02:10:00', TIMESTAMP '2024-11-03 00:50:00'),
-                (TIMESTAMP '2024-11-04 01:50:00', TIMESTAMP '2024-11-04 01:10:00'),
-                (TIMESTAMP '2024-11-03 00:30:00', NULL),
-                (NULL, TIMESTAMP '2024-11-03 00:40:00')
-            ) AS t(pickup_at, dropoff_at)) TO ? (FORMAT PARQUET)""", [str(path)])
-            db.read_parquet(str(path)).create_view("input_rows")
-            db.execute("""CREATE TEMP VIEW base AS SELECT *, 1 AS pickup_zone, 1 AS dropoff_zone,
-                'yellow' AS service, NULL::VARCHAR AS license, NULL::INTEGER AS reported_seconds,
-                1.0::DOUBLE AS trip_miles FROM input_rows""")
-            db.execute('COPY base TO ? (FORMAT PARQUET)', [str(path.with_name('selected_2024-11.parquet'))])
-            selected = path.with_name('selected_2024-11.parquet')
-            start, end = datetime(2024, 11, 3), datetime(2024, 11, 5)
-            make_clock(db, start, end)
-            db.execute('CREATE TEMP TABLE zones (zone_id INTEGER); INSERT INTO zones VALUES (1)')
-            hourly_pickup_query(db, [selected], start, end)
-            self.assertEqual(db.execute('SELECT sum(pickups) FROM local_pickups').fetchone()[0], 3)
-            self.assertEqual(db.execute('SELECT sum(dropoffs) FROM local_dropoffs').fetchone()[0], 3)
-            self.assertEqual(db.execute("SELECT arrival_avg_duration_seconds FROM local_dropoffs WHERE hour_local = TIMESTAMP '2024-11-03 00:00:00'").fetchone()[0], 600)
-            db.execute('DROP VIEW trips; DROP VIEW raw_trips')
-            aggregate(db, [selected], start, end)
-            self.assertEqual(db.execute('SELECT source_rows, invalid_timestamp_order, pickups, dropoffs FROM audit').fetchone(), (7, 3, 3, 3))
-            db.close()
+    def test_hourly_build_excludes_only_unexplained_reversals(self):
+        db = duckdb.connect()
+        db.execute("""CREATE TEMP VIEW input_rows AS SELECT * FROM (VALUES
+            (TIMESTAMP '2024-11-03 00:30:00', TIMESTAMP '2024-11-03 00:40:00'),
+            (TIMESTAMP '2024-11-03 00:50:00', TIMESTAMP '2024-11-03 00:45:00'),
+            (TIMESTAMP '2024-11-03 01:50:00', TIMESTAMP '2024-11-03 01:10:00'),
+            (TIMESTAMP '2024-11-03 02:10:00', TIMESTAMP '2024-11-03 00:50:00'),
+            (TIMESTAMP '2024-11-04 01:50:00', TIMESTAMP '2024-11-04 01:10:00'),
+            (TIMESTAMP '2024-11-03 00:30:00', NULL),
+            (NULL, TIMESTAMP '2024-11-03 00:40:00')
+        ) AS t(pickup_at, dropoff_at)""")
+        db.execute("""CREATE TEMP VIEW raw_trips AS SELECT *, 1 AS pickup_zone, 1 AS dropoff_zone,
+            'yellow' AS service, NULL::VARCHAR AS license, NULL::INTEGER AS reported_seconds,
+            1.0::DOUBLE AS trip_miles FROM input_rows""")
+        start, end = datetime(2024, 11, 3), datetime(2024, 11, 5)
+        make_clock(db, start, end)
+        db.execute('CREATE TEMP TABLE zones (zone_id INTEGER); INSERT INTO zones VALUES (1)')
+        hourly_pickup_query(db, start, end)
+        self.assertEqual(db.execute('SELECT sum(pickups) FROM local_pickups').fetchone()[0], 3)
+        self.assertEqual(db.execute('SELECT sum(dropoffs) FROM local_dropoffs').fetchone()[0], 3)
+        self.assertEqual(db.execute("SELECT arrival_avg_duration_seconds FROM local_dropoffs WHERE hour_local = TIMESTAMP '2024-11-03 00:00:00'").fetchone()[0], 600)
+        db.close()
 
 
 if __name__ == '__main__':

@@ -22,3 +22,7 @@ __pycache__/
 !/data/processed/.gitkeep
 !/models/.gitkeep
 !/reports/figures/.gitkeep
+
+# Large model outputs
+/reports/**/*.parquet
+/taxi_zones/

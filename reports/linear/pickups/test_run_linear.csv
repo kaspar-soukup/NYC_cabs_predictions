@@ -1,0 +1,2 @@
+target,fold,model,alpha,n_train,n_pred,n_features,nonzero_coef,fit_seconds,gram_seconds,predict_seconds,n_iter,peak_rss_mb
+pickups,test,linear,0.0,2294596,2300884,468,468,0.03,105.26,21.739,,1391.5

@@ -9,6 +9,9 @@ archive is reanalysis-based (ERA5 + local models), free, and needs no API key.
 Each value describes the hour starting at `time`; precipitation and snowfall
 are totals over the preceding hour (Open-Meteo convention), so they are known
 at the end of the hour. Features use the value at t-1 only (see build_features).
+
+Limitation: reanalysis is produced after the fact, so it is a proxy for the
+weather observed at t-1 rather than strictly point-in-time data (docs/features.md).
 """
 import json
 import urllib.parse

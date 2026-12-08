@@ -65,6 +65,7 @@ In the yellow and FHVHV files, the `y_`, `nbr_`, `borough_others_` and `city_` c
 
 - **Adjacent zones** (`src/features/zone_neighbors.py`): zones whose polygons in the TLC `taxi_zones` shapefile lie within 200 ft of each other. Zones separated by water are not adjacent. The median zone has 5 neighbours. The six zones with no land neighbour (1, 46, 103, 104, 105, 202) use their 3 nearest zones by centroid distance instead.
 - **Weather** (`src/data/download_weather.py`): Open-Meteo historical archive, hourly, at Central Park (40.7789, −73.9692), UTC timestamps, no missing hours. The archive is reanalysis-based (ERA5 plus local models), so it is close to, but not identical to, station observations.
+  - **Known limitation (look-ahead):** reanalysis is computed after the fact. Its value for hour t−1 assimilates observations from a window around that hour, and the final product is published weeks later. It is therefore not exactly what a forecaster would have had at the cutoff. We use it as a proxy for observed t−1 weather. The effect on accuracy is negligible: weather coefficients in the linear models are about 0.005 on standardised features. A strictly point-in-time version would use NOAA hourly station reports for Central Park (ISD station 725053-94728) instead.
 - **Holidays**: US federal holidays from pandas. NYC-specific days such as the Marathon are not flagged.
 
 ## Missing data and daylight saving

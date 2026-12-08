@@ -8,7 +8,7 @@ Predict next-hour pickups for each NYC taxi zone. The hourly trip data is ready.
 
 Import the package from the project root with `from src import evaluate`.
 
-- `evaluate.score(predictions)` matches the predictions to actual pickups by target, zone, and hour. It checks that each expected row appears once and returns scores by fold, pooled RMSE, and error breakdowns.
+- `evaluate.prepare_fold(...)` prepares split references once; `evaluate.score_prepared(...)` scores ordered predictions in quick or full mode. It assumes complete shared rows and preserved prediction order. The legacy `evaluate.score(predictions)` checks prediction keys and coverage independently.
 - `evaluate.plot_day(predictions, day=..., target=..., fold=..., zones=None, seed=0)` shows one local day in three zone panels. Each chart shows actual pickups, the model, and the last-week benchmark, with shared axes. Select three zones or use a seed for reproducible selection.
 - **Historical mean.** For a given zone and hour of the week, use its average training target at that weekday and hour. This is one of the five required models.
 - **Last-week benchmark (weekly seasonal naive).** Use the actual pickup count from the same zone 168 elapsed hours earlier. Score it on common rows and show it on the three-zone plot.

@@ -184,11 +184,13 @@ def run_split(df, numeric, train, test, fold, target, models, log):
     return batches, fitted, names
 
 
-def summarize(predictions, eval_data):
+def summarize(predictions, prepared):
+    """Score every candidate against the same precomputed validation folds."""
     rows = []
     for name, pred in predictions.items():
         print(f"scoring {name}", flush=True)
-        scores = evaluate.score(pred, data=eval_data)["scores"]
+        # Batches are kept in splitter order, matching the corresponding prepared fold.
+        scores = evaluate.score_prepared(prepared, [batch.y_pred_log.to_numpy() for batch in pred], mode="quick")["scores"]
         s = scores[(scores.population == "all") & (scores.model == "model")].set_index("fold")
         row = {"model": name, **{f"rmse_fold_{f}": s.loc[f, "rmse"] for f in s.index if f != "pooled"}}
         if "pooled" in s.index:
@@ -227,23 +229,24 @@ def plot_alpha(table, out):
 
 
 def cross_validate(args, out):
+    """Fit all candidate models and reuse fold references for quick tuning scores."""
     df, numeric = load(args.target, args.no_other_service)
     eval_data = evaluate.load_data()
     eval_data = eval_data[eval_data.target == args.target]  # scoring is ~3x faster on one target
     models = make_models(args.alphas)
-    log, predictions = [], {name: [] for name in models}
+    log, predictions, prepared = [], {name: [] for name in models}, []
     for fold, train, test in evaluate.validation_splits(df):
         print(f"fold {fold}: train {len(train):,} rows, validate {len(test):,}", flush=True)
+        prepared.append(evaluate.prepare_fold(df.iloc[train], df.iloc[test], fold, history=eval_data))
         batches, _, _ = run_split(df, numeric, train, test, fold, args.target, models, log)
         for name, batch in batches.items():
             predictions[name].append(batch)
-    predictions = {name: pd.concat(b, ignore_index=True) for name, b in predictions.items()}
     (out / "cv_predictions").mkdir(exist_ok=True)
     for name, pred in predictions.items():  # saved before scoring so a scoring error never costs a refit
-        pred.to_parquet(out / "cv_predictions" / f"{name}.parquet", index=False)
+        pd.concat(pred, ignore_index=True).to_parquet(out / "cv_predictions" / f"{name}.parquet", index=False)
     log = pd.DataFrame(log)
     log.to_csv(out / "cv_runs.csv", index=False)
-    table = summarize(predictions, eval_data).merge(
+    table = summarize(predictions, prepared).merge(
         log.groupby("model").agg(nonzero_coef=("nonzero_coef", "mean"), fit_seconds=("fit_seconds", "mean"),
                                  predict_seconds=("predict_seconds", "mean")).reset_index(), on="model")
     table = table.sort_values("pooled_rmse")
@@ -254,6 +257,7 @@ def cross_validate(args, out):
 
 
 def final_test(args, out):
+    """Refit on 2023, then save the full 2024 report and diagnostic plot."""
     df, numeric = load(args.target, args.no_other_service)
     name = "linear" if args.alpha is None else f"lasso_{args.alpha:g}"
     models = {name: make_models([] if args.alpha is None else [args.alpha])[name]}
@@ -264,7 +268,8 @@ def final_test(args, out):
     pred.to_parquet(out / f"test_predictions_{name}.parquet", index=False)  # saved before scoring
     eval_data = evaluate.load_data()
     eval_data = eval_data[eval_data.target == args.target]
-    tables = evaluate.score(pred, data=eval_data)
+    prepared = evaluate.prepare_fold(df.iloc[train], df.iloc[test], fold, history=eval_data)
+    tables = evaluate.score_prepared([prepared], [pred.y_pred_log.to_numpy()], mode="full")
     for key in ("scores", "borough", "local_hour", "demand", "busy"):
         tables[key].to_csv(out / f"test_{key}_{name}.csv", index=False)
     pd.DataFrame(log).to_csv(out / f"test_run_{name}.csv", index=False)

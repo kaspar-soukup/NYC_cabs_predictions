@@ -4,7 +4,7 @@ Use the [team project plan](docs/project-plan.md) for tasks, ownership, and expe
 
 ## Evaluation periods
 
-Use New York local dates for split boundaries and `hour_utc` and `zone_id` to align rows. Use December 2022 for lag history.
+Use New York local dates for split boundaries. Use December 2022 for lag history.
 
 | Fold | Training period | Validation period |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Import the evaluation package with `from src import evaluate`. Use `evaluate.val
 
 ## Prediction rows
 
-For each model run, pass the evaluation package a table with `target`, `fold`, `hour_utc`, `zone_id`, and `y_pred_log`. Copy `hour_utc` and `zone_id` from the rows sent to the model's prediction function.
+For prepared scoring, pass the selected split datasets and prediction arrays in their original order. When saving predictions or using the legacy scorer and plotter, use a table with `target`, `fold`, `hour_utc`, `zone_id`, and `y_pred_log`. Copy `hour_utc` and `zone_id` from the rows sent to the model's prediction function.
 
 Assign the same `fold` value to every prediction in the current batch. Use the strings `"1"` through `"5"` for the validation periods above and `"test"` for the final 2024 predictions. For example, in the July 2023 fold:
 
@@ -28,7 +28,7 @@ Assign the same `fold` value to every prediction in the current batch. Use the s
 predictions["fold"] = "1"
 ```
 
-The evaluation package checks that each row falls within its labeled period and that each eligible target and zone-hour appears exactly once per fold.
+For the prepared scoring path, callers must use the complete shared dataset and preserve the order of split rows and predictions. It checks prediction lengths, but does not independently align keys or verify coverage. Prediction tables remain useful for saved output and plots; the legacy scoring path checks their keys and coverage.
 
 ## Error metrics
 

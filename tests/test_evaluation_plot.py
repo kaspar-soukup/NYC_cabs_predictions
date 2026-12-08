@@ -8,6 +8,24 @@ from src.evaluate import plot_day, prediction_batch
 
 
 class PlotTest(unittest.TestCase):
+    def test_ticks_follow_new_york_local_hours(self):
+        for day, fold, expected_hours in [("2023-07-15", "1", 24),
+                                          ("2024-03-10", "test", 23),
+                                          ("2023-11-05", "5", 25)]:
+            with self.subTest(day=day):
+                start = pd.Timestamp(day).tz_localize("America/New_York")
+                end = (pd.Timestamp(day) + pd.Timedelta(days=1)).tz_localize("America/New_York")
+                hours = pd.date_range(start.tz_convert("UTC"), end.tz_convert("UTC"), freq="h", inclusive="left")
+                data = pd.DataFrame([(h, z, "x", 1., "Q") for h in hours for z in (1, 2, 3)],
+                                    columns=["hour_utc", "zone_id", "target", "actual", "borough"])
+                pred = prediction_batch(data, np.zeros(len(data)), fold)
+                fig, axes = plot_day(pred, day=day, target="x", fold=fold, zones=[1, 2, 3], data=data)
+                fig.canvas.draw()
+                self.assertEqual(len(hours), expected_hours)
+                self.assertEqual([t.get_text().split()[0] for t in axes[0].get_xticklabels()],
+                                 [f"{h:02d}:00" for h in range(0, 24, 3)])
+                plt.close(fig)
+
     def test_dst_missing_and_seed(self):
         hours = pd.date_range("2023-11-05 04:00Z", periods=25, freq="h")
         data = pd.DataFrame([(h, z, "x", float(z), "Q") for h in hours for z in range(1, 5)], columns=["hour_utc", "zone_id", "target", "actual", "borough"])

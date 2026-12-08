@@ -33,7 +33,9 @@ def plot_day(predictions, *, day, target, fold, zones=None, seed=0, data=None):
         for column, label in [("actual", "Actual"), ("model", "Model"), ("weekly", "Previous week")]:
             ax.plot(hours, zone_rows[column], label=label)
         ax.set_title(f"Zone {zone}")
+        ax.xaxis.set_major_locator(mdates.HourLocator(byhour=range(0, 24, 3), tz=start.tz))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M %Z", tz=start.tz))
+        ax.set_xlim(hours[0], hours[-1])
         ax.tick_params(axis="x", rotation=45)
     axes[0].set_ylabel("Pickups")
     axes[0].legend()

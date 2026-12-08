@@ -1,0 +1,6 @@
+target,fold,model,n_train,n_pred,n_features,n_estimators,fit_seconds,predict_seconds,peak_rss_mb
+pickups_yellow,1,tuned,1137866,194928,38,4000,82.84,2.571,3812.5
+pickups_yellow,2,tuned,1332794,194928,38,4000,106.65,2.966,3812.5
+pickups_yellow,3,tuned,1527722,188640,38,4000,109.21,2.839,3812.5
+pickups_yellow,4,tuned,1716362,194928,38,4000,125.29,2.88,3812.5
+pickups_yellow,5,tuned,1911290,188378,38,4000,133.31,2.655,3812.5

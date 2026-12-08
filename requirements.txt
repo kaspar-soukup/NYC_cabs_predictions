@@ -7,3 +7,5 @@ scikit-learn>=1.4
 pyshp>=2.3
 shapely>=2
 tabulate>=0.9
+xgboost>=3.4,<4
+psutil>=5.9

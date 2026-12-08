@@ -270,8 +270,11 @@ def final_test(args, out):
     eval_data = eval_data[eval_data.target == args.target]
     prepared = evaluate.prepare_fold(df.iloc[train], df.iloc[test], fold, history=eval_data)
     tables = evaluate.score_prepared([prepared], [pred.y_pred_log.to_numpy()], mode="full")
-    for key in ("scores", "borough", "local_hour", "demand", "busy"):
-        tables[key].to_csv(out / f"test_{key}_{name}.csv", index=False)
+    # Keep every aggregate and diagnostic table together; row-level predictions
+    # are already saved separately as parquet and would make this report enormous.
+    report = {key: json.loads(value.to_json(orient="records", date_format="iso"))
+              for key, value in tables.items() if key != "rows"}
+    (out / f"test_metrics_{name}.json").write_text(json.dumps(report, indent=2) + "\n")
     pd.DataFrame(log).to_csv(out / f"test_run_{name}.csv", index=False)
     pd.Series(fitted[name].coef_, index=names).sort_values(key=np.abs, ascending=False).to_csv(out / f"test_coef_{name}.csv")
     # Fixed, recognisable zones: Midtown Center, JFK Airport, East Village.

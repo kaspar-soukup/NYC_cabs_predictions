@@ -16,11 +16,13 @@ Use New York local dates for split boundaries. Use December 2022 for lag history
 
 Fit the model and all learned preprocessing on each fold's training period. Use only information available at each forecast cutoff. Lock the feature sets and model settings, refit on January–December 2023, and evaluate on January–December 2024.
 
-Import the evaluation package with `from src import evaluate`. Use `evaluate.validation_splits` and `evaluate.final_test_split` for positional indices. The historical mean is a separate model fitted on the training split. Use `evaluate.plot_day` for one local day across three zones. The provisional shared-row contract is documented in [docs/evaluation-data-contract.md](docs/evaluation-data-contract.md).
+Import the evaluation package with `from src import evaluate`. Use `evaluate.validation_splits` and `evaluate.final_test_split` for positional indices. Prepare each fold with `evaluate.prepare_fold` and score model predictions with `evaluate.score_prepared` (quick mode for tuning, full mode for reports). The historical mean is a separate model fitted on the training split. Use `evaluate.plot_day` for one local day across three zones. The provisional shared-row contract is documented in [docs/evaluation-data-contract.md](docs/evaluation-data-contract.md).
+
+For final evaluation, save the aggregate scores and diagnostic tables together in one JSON metrics report; save row-level predictions separately. Keep any cross-validation score tables needed by downstream comparisons.
 
 ## Prediction rows
 
-For prepared scoring, pass the selected split datasets and prediction arrays in their original order. When saving predictions or using the legacy scorer and plotter, use a table with `target`, `fold`, `hour_utc`, `zone_id`, and `y_pred_log`. Copy `hour_utc` and `zone_id` from the rows sent to the model's prediction function.
+For prepared scoring, pass the selected split datasets and prediction arrays in their original order. When saving predictions or plotting, use a table with `target`, `fold`, `hour_utc`, `zone_id`, and `y_pred_log`. Copy `hour_utc` and `zone_id` from the rows sent to the model's prediction function.
 
 Assign the same `fold` value to every prediction in the current batch. Use the strings `"1"` through `"5"` for the validation periods above and `"test"` for the final 2024 predictions. For example, in the July 2023 fold:
 

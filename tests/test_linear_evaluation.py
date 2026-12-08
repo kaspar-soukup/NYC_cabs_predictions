@@ -1,6 +1,7 @@
 """Exercise linear-model scoring and output files with a small shared fixture."""
 import tempfile
 import unittest
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -33,7 +34,10 @@ class LinearEvaluationTest(unittest.TestCase):
             self.assertTrue((out / "test_day_linear.png").exists())
             predictions = pd.read_parquet(out / "test_predictions_linear.parquet")
             self.assertEqual(len(predictions), 72)
-            actual = pd.read_csv(out / "test_scores_linear.csv")
+            report = json.loads((out / "test_metrics_linear.json").read_text())
+            self.assertTrue({"scores", "borough", "local_hour", "demand", "busy", "zone", "zone_summary", "zone_best", "zone_worst"}.issubset(report))
+            self.assertNotIn("rows", report)
+            actual = pd.DataFrame(report["scores"])
             legacy = evaluate.score(predictions, data=rows)["scores"]
             np.testing.assert_allclose(actual.rmse, legacy.rmse)
             self.assertTrue((out / "cv_predictions" / "lasso_0.1.parquet").exists())

@@ -1,0 +1,1 @@
+"""Historical mean forecasting."""

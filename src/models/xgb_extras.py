@@ -4,6 +4,7 @@ Run from the repository root:
 
     python -m src.models.xgb_extras reference-check    # refit the committed reference models first
     python -m src.models.xgb_extras rescore            # saved validation predictions, scored again
+    python -m src.models.xgb_extras rescore --with-test    # the saved 2024 predictions as well (no refit)
     python -m src.models.xgb_extras leaf-sizes         # rows per leaf by depth; where missing values are sent
     python -m src.models.xgb_extras carry-over         # every hour the carry-over changes, on the whole table
     python -m src.models.xgb_extras cross-service      # yellow / FHVHV, own-only vs own + other service
@@ -104,6 +105,9 @@ def reference_check():
 
 # ------------------------------------------------------------------ scoring check
 SCORE_KEYS = {"scores": ["target", "fold", "population", "model"], **{key: ["target", "fold", key] for key in xgb.DIAGNOSTICS}}
+# Largest relative difference at which re-scored tables still count as the stored ones. The two
+# scoring paths differ by rounding (about 1e-15); another row, count or prediction shows far above this.
+RESCORE_TOLERANCE = 1e-9
 
 
 def table_gap(new, stored, keys):
@@ -125,6 +129,18 @@ def table_gap(new, stored, keys):
     return len(both), float(diff.max()), float((diff / scale).max())
 
 
+def table_gaps(tables, stored, tolerance=None):
+    """`table_gap` for the scores table and each diagnostic table, as {table: (rows, absolute, relative)}.
+
+    With a tolerance, raises if a relative difference is larger: the tables are then not the stored ones.
+    """
+    gaps = {key: table_gap(tables[key], stored[key].astype({"fold": str}), keys) for key, keys in SCORE_KEYS.items()}
+    worst = max(relative for _, _, relative in gaps.values())
+    if tolerance is not None and worst > tolerance:
+        raise ValueError(f"re-scored tables differ from the stored ones (largest relative difference {worst:.1e})")
+    return gaps
+
+
 def ordered_predictions(predictions, rows, fold):
     """One fold's saved log predictions as an array in the order of `rows`; the keys must be the same."""
     batch = predictions[predictions.fold == fold].reset_index(drop=True)
@@ -141,11 +157,15 @@ def rescore(include_test=False):
     Each split is prepared with evaluate.prepare_fold and scored with evaluate.score_prepared in
     full mode, as `xgb cv` and `xgb final-test` do. Runs made before the team introduced that path
     stored the tables of the evaluator's key-matched `score`; a difference of rounding size shows
-    that both give the same numbers. Only validation folds are read unless `include_test` is set;
-    with it, the 2024 predictions are scored again as well (no refit) and their tables are written
-    to test_metrics.json, the team's layout for a final evaluation.
+    that both give the same numbers. Only validation folds are read unless `include_test` is set.
+
+    With `include_test` the saved 2024 predictions are scored again as well. Nothing is refitted
+    and no prediction is made. If every re-scored table is the stored one (RESCORE_TOLERANCE), the
+    tables are written to test_metrics.json, the team's layout for a final evaluation, and the
+    one-day figure is drawn again with the team's current plot_day, for the day and zones recorded
+    in settings_test.json. Otherwise the command stops before anything is written.
     """
-    records, cache = [], {}
+    records, cache, reports = [], {}, []
     folders = sorted(d for d in xgb.REPORTS.iterdir() if (d / "cv_predictions").is_dir())
     for folder in folders:
         target = json.loads(next(iter(sorted(folder.glob("settings_*.json")))).read_text())["target"]
@@ -165,24 +185,36 @@ def rescore(include_test=False):
             values = [ordered_predictions(predictions, rows.iloc[splits[fold][1]], fold) for fold in folds]
             return evaluate.score_prepared([prepared[fold] for fold in folds], values, mode="full")
 
-        def record(run, tables, stored, split):
-            for key, keys in SCORE_KEYS.items():
-                n, absolute, relative = table_gap(tables[key], stored[key].astype({"fold": str}), keys)
+        def record(run, gaps, split):
+            for key, (n, absolute, relative) in gaps.items():
                 records.append({"folder": folder.name, "run": run, "split": split, "table": key, "rows": n,
                                 "max_abs_diff": absolute, "max_rel_diff": relative})
             print(f"{folder.name:28s} {run:10s} {split:10s} largest relative difference "
-                  f"{max(r['max_rel_diff'] for r in records[-len(SCORE_KEYS):]):.1e}", flush=True)
+                  f"{max(relative for _, _, relative in gaps.values()):.1e}", flush=True)
 
         for path in sorted((folder / "cv_predictions").glob("*.parquet")):
             run = path.stem
             tables = scored(pd.read_parquet(path), list("12345"))
             stored = {"scores": pd.read_csv(folder / f"cv_eval_{run}.csv"),
                       **{key: pd.read_csv(folder / f"cv_{key}_{run}.csv") for key in xgb.DIAGNOSTICS}}
-            record(run, tables, stored, "validation")
+            record(run, table_gaps(tables, stored), "validation")
         if include_test and (folder / "test_predictions.parquet").exists():
-            tables = scored(pd.read_parquet(folder / "test_predictions.parquet"), ["test"])
-            record("test", tables, xgb.final_tables(folder), "test")
-            xgb.write_metrics(folder / "test_metrics.json", tables)
+            predictions = pd.read_parquet(folder / "test_predictions.parquet")
+            tables = scored(predictions, ["test"])
+            record("test", table_gaps(tables, xgb.final_tables(folder), RESCORE_TOLERANCE), "test")
+            reports.append((folder, target, predictions, tables, history))
+    if reports:  # every re-scored 2024 table is the stored one; only now is anything written
+        import matplotlib
+        matplotlib.use("Agg")
+        from matplotlib import pyplot
+    for folder, target, predictions, tables, history in reports:
+        xgb.write_metrics(folder / "test_metrics.json", tables)
+        settings = json.loads((folder / "settings_test.json").read_text())
+        fig, _ = evaluate.plot_day(predictions, day=settings["plot_day"], target=target, fold="test",
+                                   zones=settings["plot_zones"], data=history)
+        fig.savefig(folder / "test_day.png", dpi=150)
+        pyplot.close(fig)
+        print(f"{folder.name:28s} wrote test_metrics.json and test_day.png", flush=True)
     table = pd.DataFrame(records)
     table.to_csv(xgb.REPORTS / "scorer_check.csv", index=False)
     print(f"{table.groupby(['folder', 'run', 'split']).ngroups} runs, {len(table)} tables, "
@@ -694,7 +726,8 @@ def main(argv=None):
     commands.add_parser("reference-check")
     commands.add_parser("rescore").add_argument(
         "--with-test", action="store_true",
-        help="also score the saved 2024 predictions again (no refit) and write test_metrics.json")
+        help="also score the saved 2024 predictions again (no refit); if the tables are the stored ones, "
+             "write test_metrics.json and redraw test_day.png")
     commands.add_parser("leaf-sizes")
     commands.add_parser("carry-over")
     for name in ("cross-service", "learning-curve", "sensitivity", "compare", "fit-size"):

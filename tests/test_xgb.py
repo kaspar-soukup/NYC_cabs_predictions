@@ -143,6 +143,12 @@ def test_prepared_scoring_gives_the_tables_of_key_matched_scoring():
     assert xgb_extras.table_gap(new["scores"], worse, xgb_extras.SCORE_KEYS["scores"])[2] == pytest.approx(0.01 / 1.01)
     with pytest.raises(ValueError):
         xgb_extras.table_gap(new["scores"], old["scores"].iloc[1:], xgb_extras.SCORE_KEYS["scores"])
+    # Re-scored tables replace stored ones only when they are the same numbers.
+    gaps = xgb_extras.table_gaps(new, old, xgb_extras.RESCORE_TOLERANCE)
+    assert set(gaps) == set(xgb_extras.SCORE_KEYS) and max(relative for _, _, relative in gaps.values()) < 1e-12
+    with pytest.raises(ValueError):
+        xgb_extras.table_gaps(new, {**old, "scores": worse}, xgb_extras.RESCORE_TOLERANCE)
+    assert xgb_extras.table_gaps(new, {**old, "scores": worse})["scores"][2] > 0.009  # without a tolerance: reported only
 
 
 def test_coverage_check_catches_what_prepared_scoring_would_not():

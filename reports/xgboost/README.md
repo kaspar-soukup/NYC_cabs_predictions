@@ -13,7 +13,7 @@ Next-hour pickups per taxi zone with gradient-boosted trees on the shared v1 fea
 | **XGBoost, locked settings** | **23.708** | **24.096** |
 | XGBoost, locked settings, native missing values (sensitivity only) | 24.171 | 24.100 |
 
-- Locked settings: learning rate 0.1, depth 6, L2 penalty 1000, 4,000 trees, everything else at the library default. They were fixed in `pickups/locked_config.json` before any 2024 prediction was made; 2024 was then scored once with them, and once with the native-missing ablation declared in the same file.
+- Locked settings: learning rate 0.1, depth 6, L2 penalty 1000, 4,000 trees, everything else at the library default. They were fixed in `pickups/locked_config.json` before any 2024 prediction was made; 2024 was then predicted once with them, and once with the native-missing ablation declared in the same file.
 - Against Lasso the locked model lowers RMSE by 27.2% in validation and 28.6% on 2024. Against the untuned model, tuning lowers validation RMSE by 11.3%.
 - **Model-specific preprocessing that departs from the team specification.** The team's v1 features leave lags that land on the repeated hour of the autumn clock change missing, for trees to route natively. This model fills them with the same zone's last observed value before XGBoost sees them (see the section of that name). With native routing the same settings give 24.171 in validation (against 23.708, the whole difference in fold 5) and 24.100 on 2024 (against 24.096). The settings were locked with the carry-over before 2024 was looked at; the native 2024 number is a sensitivity disclosure and was not used to choose anything. XGBoost is far ahead of Lasso either way.
 - **Training size.** With the validation month fixed at November 2023, RMSE is 33.89 with one month of training data and 25.44 with ten; the fit time grows about in proportion to the rows (31 s to 272 s).
@@ -39,7 +39,7 @@ Row counts, column names and column order are the same. The keys are the same se
 
 **Reference models.** `python -m src.models.xgb_extras reference-check` refits the committed reference models on these tables and compares them with the published numbers in `reports/linear/pickups/` (`reference_check.csv`). The historical mean reproduces the published validation and 2024 numbers to a relative difference of 1e-15; linear regression (466 design columns) and Lasso reproduce `cv_scores.csv`, fold by fold and pooled, to 2e-13 and 7e-14. The published numbers are those of commit `6e3075a` (8 December 2026).
 
-**Scoring.** Every score comes from the shared `src.evaluate` package. On 8 December 2026 the team moved scoring to `prepare_fold` and `score_prepared`, which take predictions in row order and no longer check keys or coverage. `src/models/xgb.py` uses that path and does the check itself: before anything is scored, `check_coverage` requires exactly one prediction for every eligible zone-hour of the period, and the same counts as the shared evaluation rows. The runs in this report were made before that change and scored with the evaluator's key-matched `score`. `python -m src.models.xgb_extras rescore` scored the saved validation predictions of all 9 runs again with the new path: 45 tables, largest relative difference 5e-16 (`scorer_check.csv`). The 2024 predictions were not scored again; their tables are the CSV files written at the time of the test (`test_*.csv`), where `final-test` now writes one JSON report.
+**Scoring.** Every score comes from the shared `src.evaluate` package. On 8 December 2026 the team moved scoring to `prepare_fold` and `score_prepared`, which take predictions in row order and no longer check keys or coverage, and the final evaluation to one JSON report. `src/models/xgb.py` uses that path and does the check itself: before anything is scored, `check_coverage` requires exactly one prediction for every eligible zone-hour of the period, and the same counts as the shared evaluation rows. The runs in this report were made before that change and scored with the evaluator's key-matched `score`. `python -m src.models.xgb_extras rescore --with-test` scored the saved predictions again with the new path, without refitting or predicting anything (`scorer_check.csv`). For the validation predictions of all 9 runs the largest relative difference from the stored tables is 5e-16 (45 tables). For the two sets of 2024 predictions, scored again on 8 December 2026, it is 5e-16 against the tables written at the time of the test (10 tables). The command writes nothing if that difference is above 1e-9. The 2024 tables are now stored in the team's layout, `test_metrics.json`; the CSV tables written by the original run held the same numbers and remain in the git history of this folder.
 
 ## Model and inputs
 
@@ -228,7 +228,7 @@ On the 2,300,360 rows that have a weekly-naive forecast:
 | XGBoost, tuned (locked)                          | 24.092 | 11.757 |     0.2215 |    0.1479 |  0.570 |
 | Weekly seasonal naive (same zone, 168 h earlier) | 49.233 | 21.688 |     0.3538 |    0.2307 |  1.051 |
 
-The locked model fold by fold, in the evaluator's numbers (`pickups/cv_eval_tuned.csv`, `pickups/test_scores.csv`):
+The locked model fold by fold, in the evaluator's numbers (`pickups/cv_eval_tuned.csv`, `pickups/test_metrics.json`):
 
 | Rows             |         n |   RMSE |    MAE |   log RMSE |   log MAE |   MASE |
 |:-----------------|----------:|-------:|-------:|-----------:|----------:|-------:|
@@ -246,7 +246,7 @@ The test RMSE is 1.6% above the validation RMSE (23.708); Lasso's is 3.6% above 
 
 With native missing values (the declared ablation) the 2024 RMSE is 24.100 (+0.004); the hours around the clock change are compared in *Model-specific preprocessing that departs from the team specification*. Largest shares of total gain in the refitted model: `y_lag_168` 81%, `y_lag_1` 13%, `y_lag_24` 3%, `zone_id` 1% (`pickups/test_feature_gain.csv`).
 
-The evaluator's breakdowns of the 2024 rows follow (`pickups/test_borough.csv`, `test_demand.csv`, `test_busy.csv`, `test_local_hour.csv`; collected in `pickups/test_breakdown.csv`), with the published Lasso breakdowns of the same rows from `reports/linear/pickups/`. MASE in these tables divides by the same number as the overall figure (the weekly-naive MAE over the 2023 training pairs, 20.64 pickups), so it puts the groups on one scale; it is not a comparison with the naive forecast inside a group.
+The evaluator's breakdowns of the 2024 rows follow (`pickups/test_metrics.json`; collected in `pickups/test_breakdown.csv`), with the published Lasso breakdowns of the same rows from `reports/linear/pickups/`. MASE in these tables divides by the same number as the overall figure (the weekly-naive MAE over the 2023 training pairs, 20.64 pickups), so it puts the groups on one scale; it is not a comparison with the naive forecast inside a group.
 
 By borough:
 
@@ -275,7 +275,7 @@ By New York local hour:
 
 ![2024 test error by local hour](pickups/test_local_hour.png)
 
-One day in three zones (161 Midtown Center, 132 JFK Airport, 79 East Village; the same day and zones as the linear models' figures, fixed in the code before the test). The figure was drawn at the time of the test with the shared `evaluate.plot_day` as it was then, which places the ticks on UTC-aligned hours; the day runs from 00:00 to 23:00 local time. The team has since restyled that function; the figure was not redrawn.
+One day in three zones (161 Midtown Center, 132 JFK Airport, 79 East Village; the same day and zones as the linear models' figures, fixed in the code before the test). It is drawn from the saved predictions with the shared `evaluate.plot_day`; each legend gives the RMSE of the model and of the count one week earlier over that day in that zone.
 
 ![14 March 2024 in three zones](pickups/test_day.png)
 
@@ -348,7 +348,7 @@ The locked model keeps them: this run was made after the settings and the input 
 - **The repeated hour** is handled by a model-specific carry-over, which departs from the team specification; the native variant is reported next to it throughout. The validation numbers depend on that choice (fold 5 only), the 2024 result does not.
 - **Weather** is a reanalysis, not a forecast, and in validation the model was slightly better without it (sensitivity analysis above); the locked input list keeps it.
 - **Cost figures** come from an x86-64 Python under Rosetta 2 on one laptop that was not otherwise idle: a macOS indexing service was using about one core when checked shortly before the final test, and the earlier runs were not checked. Memory is resident set size and is not comparable with the linear models' `tracemalloc` figures.
-- **2024** was scored once for the locked model and once for the declared native-missing ablation; nothing was changed afterwards. When the team later changed the scoring path and the layout of the final report, the 2024 predictions were not scored again (see *Data*, Scoring).
+- **2024** was predicted once with the locked model and once with the declared native-missing ablation; nothing was changed afterwards. When the team changed the scoring path and the layout of the final report, the saved predictions were scored a second time, with the same numbers (see *Data*, Scoring).
 
 ## Reproduce
 
@@ -394,10 +394,10 @@ python -m src.models.xgb_extras sensitivity
 python -m src.models.xgb final-test                        # refit on 2023, score 2024
 python -m src.models.xgb final-test --native-missing       # the declared ablation
 python -m src.models.xgb_extras compare                    # comparison tables and the local-hour figure
-python -m src.models.xgb_extras rescore                    # saved validation predictions, scored again
+python -m src.models.xgb_extras rescore --with-test        # saved predictions scored again, nothing refitted
 ```
 
-`lock` refuses to run once a 2024 score exists, and `final-test` refuses a feature list other than the locked one and a missing-value handling that is neither the locked one nor the ablation declared in the lock. Prediction files (`*.parquet`) and the data files are not committed. With the current code `final-test` writes its scores and breakdowns to one `test_metrics.json` instead of the `test_*.csv` tables stored here.
+`lock` refuses to run once a 2024 score exists, and `final-test` refuses a feature list other than the locked one and a missing-value handling that is neither the locked one nor the ablation declared in the lock. Prediction files (`*.parquet`) and the data files are not committed. `final-test` writes its scores and breakdowns to `test_metrics.json`; the files stored here were written by `rescore --with-test` from the predictions of the original run.
 
 ## Files
 
@@ -405,7 +405,7 @@ python -m src.models.xgb_extras rescore                    # saved validation pr
 - `pickups/cv_scores.csv` (one row per model), `cv_eval_<model>.csv` (the evaluator's table), `cv_{borough,local_hour,demand,busy}_<model>.csv`, `cv_dst_<model>.csv` (hours around the clock change), `cv_runs.csv` (rows and times per fold).
 - `pickups/tuning_runs.csv` (every fit, every tree count), `tuning_curves.csv`, `tuning_screen.csv`, `tuning_best.csv`, `tuning_effects.csv`, `leaf_sizes.csv`, `tuning_*.png`.
 - `pickups/comparison_cv.csv`, `comparison_cv_weekly.csv`, `comparison_test.csv`, `test_breakdown.csv`: the tables against the other models.
-- `pickups/test_scores.csv`, `test_{borough,local_hour,demand,busy}.csv` (2024 scores and breakdowns), `test_dst.csv`, `test_run.csv`, `test_feature_gain.csv`, `settings_test.json`, `test_day.png`, `test_local_hour.png`.
+- `pickups/test_metrics.json` (2024 scores, the four breakdowns and the per-zone tables, in the team's layout), `test_dst.csv`, `test_run.csv`, `test_feature_gain.csv`, `settings_test.json`, `test_day.png`, `test_local_hour.png`.
 - `pickups/learning_curve.csv`, `learning_curve_runs.csv`, `learning_curve.png`, `sensitivity.csv`.
 - `pickups_native_na/` (no carry-over; also `missing_branches.csv`) and `pickups_no_wx/` (no weather): the same files for those variants.
 - `pickups_yellow/`, `pickups_yellow_no_other/`, `pickups_fhvhv/`, `pickups_fhvhv_no_other/`, `cross_service.csv`, `cross_service.md`, `cross_service_detail.csv`.

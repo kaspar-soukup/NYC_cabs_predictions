@@ -4,7 +4,7 @@ Use the [team project plan](docs/project-plan.md) for tasks, ownership, and expe
 
 ## Evaluation periods
 
-Use New York local dates for split boundaries and `hour_utc` and `zone_id` to align rows. Use December 2022 for lag history.
+Use New York local dates for split boundaries. Use December 2022 for lag history.
 
 | Fold | Training period | Validation period |
 | --- | --- | --- |
@@ -16,9 +16,13 @@ Use New York local dates for split boundaries and `hour_utc` and `zone_id` to al
 
 Fit the model and all learned preprocessing on each fold's training period. Use only information available at each forecast cutoff. Lock the feature sets and model settings, refit on January–December 2023, and evaluate on January–December 2024.
 
+Import the evaluation package with `from src import evaluate`. Use `evaluate.validation_splits` and `evaluate.final_test_split` for positional indices. Prepare each fold with `evaluate.prepare_fold` and score model predictions with `evaluate.score_prepared` (quick mode for tuning, full mode for reports). The historical mean is a separate model fitted on the training split. Use `evaluate.plot_day` for one local day across three zones. The provisional shared-row contract is documented in [docs/evaluation-data-contract.md](docs/evaluation-data-contract.md).
+
+For final evaluation, save the aggregate scores and diagnostic tables together in one JSON metrics report; save row-level predictions separately. Keep any cross-validation score tables needed by downstream comparisons.
+
 ## Prediction rows
 
-For each model run, pass the evaluation package a table with `target`, `fold`, `hour_utc`, `zone_id`, and `y_pred_log`. Copy `hour_utc` and `zone_id` from the rows sent to the model's prediction function.
+For prepared scoring, pass the selected split datasets and prediction arrays in their original order. When saving predictions or plotting, use a table with `target`, `fold`, `hour_utc`, `zone_id`, and `y_pred_log`. Copy `hour_utc` and `zone_id` from the rows sent to the model's prediction function.
 
 Assign the same `fold` value to every prediction in the current batch. Use the strings `"1"` through `"5"` for the validation periods above and `"test"` for the final 2024 predictions. For example, in the July 2023 fold:
 
@@ -26,7 +30,7 @@ Assign the same `fold` value to every prediction in the current batch. Use the s
 predictions["fold"] = "1"
 ```
 
-The evaluation package checks that each row falls within its labeled period and that each eligible target and zone-hour appears exactly once per fold.
+For the prepared scoring path, callers must use the complete shared dataset and preserve the order of split rows and predictions. It checks prediction lengths, but does not independently align keys or verify coverage. Prediction tables remain useful for saved output and plots; the legacy scoring path checks their keys and coverage.
 
 ## Error metrics
 

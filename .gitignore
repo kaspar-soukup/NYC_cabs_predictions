@@ -9,6 +9,9 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 
+# Local OpenSpec files
+/openspec/
+
 # Data and generated model artifacts
 /data/raw/*
 /data/interim/*
@@ -19,3 +22,7 @@ __pycache__/
 !/data/processed/.gitkeep
 !/models/.gitkeep
 !/reports/figures/.gitkeep
+
+# Large model outputs
+/reports/**/*.parquet
+/taxi_zones/

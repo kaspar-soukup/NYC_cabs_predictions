@@ -1,0 +1,19 @@
+{
+  "target": "pickups",
+  "alphas": [
+    1e-06,
+    1e-05,
+    0.0001,
+    0.0003,
+    0.001,
+    0.003,
+    0.01,
+    0.03,
+    0.1
+  ],
+  "no_other_service": false,
+  "final_test": false,
+  "alpha": null,
+  "plot_day": "2024-03-14",
+  "feature_version": "v1"
+}

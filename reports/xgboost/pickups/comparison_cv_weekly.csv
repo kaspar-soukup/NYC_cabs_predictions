@@ -1,0 +1,3 @@
+model,rows,n,excluded,rmse,mae
+"XGBoost, tuned (locked)",common,961278,524,23.69956497040188,11.59857032143846
+"Weekly seasonal naive (same zone, 168 h earlier)",common,961278,524,48.42970244431652,21.13677104854163

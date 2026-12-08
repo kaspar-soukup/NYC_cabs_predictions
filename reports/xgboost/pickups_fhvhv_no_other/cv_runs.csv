@@ -1,0 +1,6 @@
+target,fold,model,n_train,n_pred,n_features,n_estimators,fit_seconds,predict_seconds,peak_rss_mb
+pickups_fhvhv,1,tuned,1137866,194928,34,4000,105.69,3.179,3812.5
+pickups_fhvhv,2,tuned,1332794,194928,34,4000,120.0,2.603,3812.5
+pickups_fhvhv,3,tuned,1527722,188640,34,4000,133.1,2.819,3812.5
+pickups_fhvhv,4,tuned,1716362,194928,34,4000,152.04,3.17,3812.5
+pickups_fhvhv,5,tuned,1911290,188378,34,4000,158.05,3.127,3812.5

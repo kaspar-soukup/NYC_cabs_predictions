@@ -1,12 +1,14 @@
-"""Build a provisional, cutoff-safe feature table from the hourly TLC table.
+"""Build the shared, cutoff-safe feature tables from the hourly TLC table.
 
 Run from the repository root:
 
     python -m src.features.build_features
 
 Writes
-  data/processed/features_v0_<target>.parquet  one row per (hour_utc, zone_id)
+  data/processed/features_v1_<target>.parquet  one row per (hour_utc, zone_id), per target
   data/processed/evaluation_rows_v1.parquet    rows for src.evaluate (all targets)
+
+Column definitions and window choices: docs/features.md.
 
 Forecast cutoff: the forecast for hour t uses completed activity through t-1,
 so every trip-based feature is built from values shifted by at least 1 hour
@@ -15,12 +17,12 @@ hour), so shift(k) within a zone is exactly k elapsed hours, including across
 daylight-saving changes. The repeated fall-back hour has missing counts; lags
 that land on it stay missing and are imputed inside each model's training fold.
 
-Weather (v1) is city-wide Central Park data from Open-Meteo
+Weather is city-wide Central Park data from Open-Meteo
 (src/data/download_weather.py). The forecast for hour t uses the weather row
 stamped t-1 (temperature at t-1, precipitation during [t-2, t-1)), i.e. only
 conditions observed before the cutoff, never forecasts.
 
-Nearby-zone demand (v1) is the mean pickup count over a zone's adjacent zones
+Nearby-zone demand is the mean pickup count over a zone's adjacent zones
 (src/features/zone_neighbors.py), lagged and rolled exactly like the zone's own
 history.
 """
@@ -112,12 +114,13 @@ def context_features(df, source):
     out["duration_min_lag_1"] = minutes
     out["duration_min_roll_6"] = (minutes.groupby(zone, sort=False)
                                   .rolling(6, min_periods=1).mean().reset_index(level=0, drop=True))
-    # Borough total at t-1 excluding the zone itself (coarse "nearby demand").
+    # Borough total at t-1 excluding the zone itself. min_count=1 keeps the total
+    # missing (not 0) after the DST fall-back hour, whose counts are all missing.
     lag1 = df.groupby("zone_id", sort=False)[source].shift(1)
-    borough_total = lag1.groupby([df["hour_utc"], df["borough"]]).transform("sum")
+    borough_total = lag1.groupby([df["hour_utc"], df["borough"]]).transform("sum", min_count=1)
     out["borough_others_lag_1"] = np.log1p((borough_total - lag1).clip(lower=0))
     # City-wide total at t-1 (captures system-wide shocks such as storms).
-    out["city_lag_1"] = np.log1p(lag1.groupby(df["hour_utc"]).transform("sum"))
+    out["city_lag_1"] = np.log1p(lag1.groupby(df["hour_utc"]).transform("sum", min_count=1))
     return pd.DataFrame(out).astype("float32")
 
 
@@ -168,7 +171,8 @@ def build(df, target):
              weather_features(df["hour_utc"])]
     if target in OTHER_SERVICE:
         other = OTHER_SERVICE[target]
-        parts.append(history_features(df, other, "other")[[f"other_lag_{k}" for k in (1, 24, 168)] + ["other_roll_24"]])
+        other_cols = [f"other_lag_{k}" for k in (1, 24, 168)] + ["other_roll_24"]
+        parts.append(history_features(df, other, "other")[other_cols])
     features = pd.concat(parts, axis=1)
     features["target"] = target
     features["actual"] = df[source].astype("float64")  # NaN on the repeated fall-back hour

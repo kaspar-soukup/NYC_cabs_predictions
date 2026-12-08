@@ -1,2 +1,2 @@
 target,fold,model,alpha,n_train,n_pred,n_features,nonzero_coef,fit_seconds,gram_seconds,predict_seconds,n_iter,peak_rss_mb
-pickups,test,lasso_0.0001,0.0001,2294596,2300884,468,174,3.01,90.16,16.382,20000,1331.8
+pickups,test,lasso_0.0001,0.0001,2294596,2300884,468,175,1.56,121.57,14.44,20000,1516.8

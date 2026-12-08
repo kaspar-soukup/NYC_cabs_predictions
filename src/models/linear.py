@@ -1,4 +1,4 @@
-"""Linear regression and Lasso on the shared features (Person 3).
+"""Models 2 and 3: linear regression and Lasso on the shared v1 features.
 
 Run from the repository root:
 
@@ -13,12 +13,12 @@ with the shared src.evaluate package. Outputs go to reports/linear/<target>/.
 import argparse
 import json
 import resource
-import sys
 import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Lasso
@@ -31,7 +31,11 @@ from src.features.build_features import CATEGORICAL, PROCESSED, VERSION
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ALPHAS = (1e-6, 1e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1)
 NOT_FEATURES = {"hour_utc", "target", "actual", "y", "feature_version",
-                "hour", "dow"}  # hour/dow are covered by the hour_of_week one-hot
+                "hour", "dow",  # covered by the hour_of_week one-hot
+                # Exact differences of lags on the log scale (lag_1 - lag_2, lag_1 - roll_24): they add
+                # nothing to a linear model, and when imputation breaks the identity (the DST fall-back
+                # hour) the near-collinear directions blow up the least-squares forecast. Trees keep them.
+                "y_momentum", "y_ratio_1_24"}
 # Month is left out: under expanding-window CV the validation month never occurs
 # in training, so its one-hot column would be unseen. lag_168/roll_168 carry seasonality.
 MODEL_CATEGORICAL = [c for c in CATEGORICAL if c != "month"]
@@ -42,15 +46,38 @@ def load(target, drop_other=False):
     # Only rows with an observed target can be trained on or scored.
     df = df[df["actual"].notna()].reset_index(drop=True)
     numeric = [c for c in df.columns if c not in NOT_FEATURES and c not in CATEGORICAL]
+    if target != "pickups":
+        # Drop-offs and trip durations in the hourly table mix all services, so they cannot be
+        # attributed to one service; the project plan excludes them from single-service runs.
+        numeric = [c for c in numeric if not c.startswith(("dropoffs_", "duration_"))]
     if drop_other:
         numeric = [c for c in numeric if not c.startswith("other_")]
     return df, numeric
 
 
+class ClipToTrainRange(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
+    """Clip each column to its training min/max.
+
+    A linear model extrapolates without limit. When a fold's training months
+    never saw a condition (e.g. sub-5 °C hours before November), the standardised
+    value in validation can be hundreds of standard deviations out and swamp the
+    forecast. Clipping keeps inputs within what the model was fitted on.
+    """
+
+    def fit(self, X, y=None):
+        X = np.asarray(X, dtype=float)
+        self.min_, self.max_ = np.nanmin(X, axis=0), np.nanmax(X, axis=0)
+        self.n_features_in_ = X.shape[1]
+        return self
+
+    def transform(self, X):
+        return np.clip(np.asarray(X, dtype=float), self.min_, self.max_)
+
+
 def preprocessor(numeric):
     return ColumnTransformer(
         [("cat", OneHotEncoder(handle_unknown="ignore", dtype=np.float32), MODEL_CATEGORICAL),
-         ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), numeric)],
+         ("num", make_pipeline(SimpleImputer(strategy="median"), ClipToTrainRange(), StandardScaler()), numeric)],
         sparse_threshold=1.0)  # keep the design matrix sparse to fit in memory
 
 
@@ -109,43 +136,38 @@ class GramLasso:
 
 
 def make_models(alphas):
-    models = {"linear": lambda: GramLasso(alpha=0.0)}
-    for a in alphas:
-        models[f"lasso_{a:g}"] = (lambda a=a: GramLasso(alpha=a))
-    return models
+    """Model name -> alpha; alpha 0 is ordinary least squares."""
+    return {"linear": 0.0, **{f"lasso_{a:g}": a for a in alphas}}
 
 
 def run_split(df, numeric, train, test, fold, target, models, log):
+    """Fit preprocessing on the training rows, then every model on one shared Gram matrix."""
     prep = preprocessor(numeric)
     X_train = prep.fit_transform(df.iloc[train])
     X_test = prep.transform(df.iloc[test])
     y_train = df["y"].to_numpy()[train]
     names = prep.get_feature_names_out()
+    t0 = time.perf_counter()
+    gram_stats = GramLasso.stats(X_train, y_train)
+    gram_s = time.perf_counter() - t0
+    print(f"  fold {fold}  Gram matrix: {gram_s:.1f}s (shared by all alphas)", flush=True)
     batches, fitted = {}, {}
-    gram_stats, gram_s = None, 0.0
-    for name, factory in models.items():
-        model = factory()
+    for name, alpha in models.items():
+        model = GramLasso(alpha)
         t0 = time.perf_counter()
-        if isinstance(model, GramLasso):
-            if gram_stats is None:  # shared by every alpha in this fold
-                gram_stats = GramLasso.stats(X_train, y_train)
-                gram_s = time.perf_counter() - t0
-                print(f"  fold {fold}  Gram matrix: {gram_s:.1f}s (shared by all alphas)", flush=True)
-                t0 = time.perf_counter()
-            model.fit(X_train, y_train, stats=gram_stats)
-        else:
-            model.fit(X_train, y_train)
+        model.fit(X_train, y_train, stats=gram_stats)
         fit_s = time.perf_counter() - t0
         t0 = time.perf_counter()
         pred = model.predict(X_test)
         pred_s = time.perf_counter() - t0
         batches[name] = evaluate.prediction_batch(df.iloc[test], pred, fold)
         fitted[name] = model
-        log.append(dict(target=target, fold=fold, model=name, alpha=getattr(model, "alpha", 0.0),
+        log.append(dict(target=target, fold=fold, model=name, alpha=alpha,
                         n_train=len(train), n_pred=len(test), n_features=X_train.shape[1],
                         nonzero_coef=int(np.sum(np.abs(model.coef_) > 1e-12)),
                         fit_seconds=round(fit_s, 2), gram_seconds=round(gram_s, 2), predict_seconds=round(pred_s, 3),
-                        n_iter=getattr(model, "n_iter_", None),
+                        n_iter=model.n_iter_,
+                        # process-wide peak so far (macOS reports bytes); see linear_extras for per-fit memory
                         peak_rss_mb=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 1)))
         print(f"  fold {fold} {name:>14}: fit {fit_s:6.1f}s, nonzero {log[-1]['nonzero_coef']}/{X_train.shape[1]}", flush=True)
     return batches, fitted, names
@@ -215,9 +237,8 @@ def cross_validate(args, out):
     table = table.sort_values("pooled_rmse")
     table.to_csv(out / "cv_scores.csv", index=False)
     plot_alpha(table, out / "rmse_vs_alpha.png")
-    best = table.iloc[0].model
     print(table.round(4).to_string(index=False))
-    print(f"\nbest by pooled RMSE: {best}")
+    print(f"\nbest by pooled RMSE: {table.iloc[0].model}")
 
 
 def final_test(args, out):
@@ -261,4 +282,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

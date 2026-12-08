@@ -13,13 +13,16 @@ with the shared src.evaluate package. Outputs go to reports/linear/<target>/.
 import argparse
 import json
 import resource
+import sys
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Lasso
 from sklearn.pipeline import make_pipeline
@@ -96,7 +99,7 @@ class GramLasso:
     such as momentum = lag_1 - lag_2 are exactly collinear.
     """
 
-    def __init__(self, alpha, max_iter=20000, tol=1e-6):
+    def __init__(self, alpha, max_iter=200_000, tol=1e-6):
         self.alpha, self.max_iter, self.tol = alpha, max_iter, tol
 
     @staticmethod
@@ -124,8 +127,11 @@ class GramLasso:
             self.coef_ = np.linalg.lstsq(L, z, rcond=None)[0]
             self.n_iter_ = None
         else:
-            self.model_ = Lasso(alpha=self.alpha * n / L.shape[0], fit_intercept=False,
-                                max_iter=self.max_iter, tol=self.tol).fit(L, z)
+            # A non-converged fit is an error, never a silently reported result.
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", ConvergenceWarning)
+                self.model_ = Lasso(alpha=self.alpha * n / L.shape[0], fit_intercept=False,
+                                    max_iter=self.max_iter, tol=self.tol).fit(L, z)
             self.coef_ = self.model_.coef_
             self.n_iter_ = self.model_.n_iter_
         self.intercept_ = y_mean - mu @ self.coef_
@@ -133,6 +139,12 @@ class GramLasso:
 
     def predict(self, X):
         return np.asarray(X @ self.coef_).ravel() + self.intercept_
+
+
+def peak_rss_mb():
+    """Process-wide peak resident memory; ru_maxrss is bytes on macOS but KiB on Linux."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(peak / (2**20 if sys.platform == "darwin" else 2**10), 1)
 
 
 def make_models(alphas):
@@ -167,8 +179,7 @@ def run_split(df, numeric, train, test, fold, target, models, log):
                         nonzero_coef=int(np.sum(np.abs(model.coef_) > 1e-12)),
                         fit_seconds=round(fit_s, 2), gram_seconds=round(gram_s, 2), predict_seconds=round(pred_s, 3),
                         n_iter=model.n_iter_,
-                        # process-wide peak so far (macOS reports bytes); see linear_extras for per-fit memory
-                        peak_rss_mb=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 1)))
+                        peak_rss_mb=peak_rss_mb()))  # process-wide; linear_extras measures per fit
         print(f"  fold {fold} {name:>14}: fit {fit_s:6.1f}s, nonzero {log[-1]['nonzero_coef']}/{X_train.shape[1]}", flush=True)
     return batches, fitted, names
 
@@ -182,7 +193,8 @@ def summarize(predictions, eval_data):
         row = {"model": name, **{f"rmse_fold_{f}": s.loc[f, "rmse"] for f in s.index if f != "pooled"}}
         if "pooled" in s.index:
             row.update(pooled_rmse=s.loc["pooled", "rmse"], pooled_mae=s.loc["pooled", "mae"],
-                       pooled_log_rmse=s.loc["pooled", "log_rmse"], pooled_mase=s.loc["pooled", "mase"])
+                       pooled_log_rmse=s.loc["pooled", "log_rmse"], pooled_log_mae=s.loc["pooled", "log_mae"],
+                       pooled_mase=s.loc["pooled", "mase"])
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -276,7 +288,10 @@ def main(argv=None):
     suffix = "_no_other" if args.no_other_service else ""
     out = ROOT / "reports/linear" / f"{args.target}{suffix}"
     out.mkdir(parents=True, exist_ok=True)
-    settings = "settings_test.json" if args.final_test else "settings.json"
+    if args.final_test:
+        settings = "settings_test_linear.json" if args.alpha is None else f"settings_test_lasso_{args.alpha:g}.json"
+    else:
+        settings = "settings.json"
     (out / settings).write_text(json.dumps({**vars(args), "feature_version": VERSION}, indent=2))
     (final_test if args.final_test else cross_validate)(args, out)
 

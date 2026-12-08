@@ -8,6 +8,26 @@ from src.evaluate import plot_day, prediction_batch
 
 
 class PlotTest(unittest.TestCase):
+    def test_styles_and_zone_errors(self):
+        hours = pd.date_range("2023-07-15 04:00Z", periods=24, freq="h")
+        current = pd.DataFrame([(h, z, "x", 10., "Q") for h in hours for z in (1, 2, 3)],
+                               columns=["hour_utc", "zone_id", "target", "actual", "borough"])
+        history = current[current.zone_id != 3].copy()
+        history["hour_utc"] -= pd.Timedelta(hours=168)
+        history["actual"] = 7.
+        data = pd.concat([history, current], ignore_index=True)
+        pred = prediction_batch(data, np.log1p(np.full(len(data), 12.)), "1")
+        fig, axes = plot_day(pred, day="2023-07-15", target="x", fold="1",
+                             zones=[1, 2, 3], data=data)
+        self.assertEqual([line.get_color() for line in axes[0].lines], ["red", "blue", "grey"])
+        self.assertGreater(axes[0].lines[0].get_linewidth(), axes[0].lines[1].get_linewidth())
+        self.assertEqual(axes[0].lines[2].get_linestyle(), "--")
+        self.assertEqual([t.get_text() for t in axes[0].get_legend().get_texts()],
+                         ["Actual", "Model (RMSE: 2.00)", "Previous week (RMSE: 3.00)"])
+        self.assertEqual(axes[2].get_legend().get_texts()[2].get_text(),
+                         "Previous week (RMSE: unavailable)")
+        plt.close(fig)
+
     def test_ticks_follow_new_york_local_hours(self):
         for day, fold, expected_hours in [("2023-07-15", "1", 24),
                                           ("2024-03-10", "test", 23),

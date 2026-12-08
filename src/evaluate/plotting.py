@@ -9,6 +9,7 @@ from .references import weekly_naive
 
 
 def plot_day(predictions, *, day, target, fold, zones=None, seed=0, data=None):
+    """Plot a local day per zone, with count RMSE over available pairs."""
     data = load_data(data)
     rows = align_predictions(predictions, data)
     rows = rows[(rows.target == target) & (rows.fold == fold)].copy()
@@ -30,14 +31,25 @@ def plot_day(predictions, *, day, target, fold, zones=None, seed=0, data=None):
     fig, axes = plt.subplots(1, 3, sharex=True, sharey=True, figsize=(15, 4), constrained_layout=True)
     for ax, zone in zip(axes, zones):
         zone_rows = rows[rows.zone_id == zone].set_index("hour_utc").reindex(hours)
-        for column, label in [("actual", "Actual"), ("model", "Model"), ("weekly", "Previous week")]:
-            ax.plot(hours, zone_rows[column], label=label)
+        ax.plot(hours, zone_rows.actual, label="Actual", color="red", linewidth=3)
+        for column, label, color, linestyle in [
+            ("model", "Model", "blue", "-"),
+            ("weekly", "Previous week", "grey", "--"),
+        ]:
+            valid = np.isfinite(zone_rows.actual) & np.isfinite(zone_rows[column])
+            if valid.any():
+                rmse = np.sqrt(np.mean((zone_rows.loc[valid, column] - zone_rows.loc[valid, "actual"]) ** 2))
+                error = f"{rmse:.2f}"
+            else:
+                error = "unavailable"
+            ax.plot(hours, zone_rows[column], label=f"{label} (RMSE: {error})",
+                    color=color, linestyle=linestyle, linewidth=2)
         ax.set_title(f"Zone {zone}")
         ax.xaxis.set_major_locator(mdates.HourLocator(byhour=range(0, 24, 3), tz=start.tz))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M %Z", tz=start.tz))
         ax.set_xlim(hours[0], hours[-1])
         ax.tick_params(axis="x", rotation=45)
+        ax.legend()
     axes[0].set_ylabel("Pickups")
-    axes[0].legend()
     fig.suptitle(f"{target} — {date} (New York)")
     return fig, axes

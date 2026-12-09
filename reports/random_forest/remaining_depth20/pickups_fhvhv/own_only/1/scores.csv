@@ -1,0 +1,2 @@
+target,fold,population,model,excluded,n,rmse,mae,log_rmse,log_mae,mase,mean_actual,condition,n_train,fit_seconds,predict_seconds,peak_memory_mb,n_estimators,max_depth,min_samples_leaf,max_features,n_jobs,random_state,bootstrap
+pickups_fhvhv,1,all,model,0,194928,22.073810684623172,11.582392654922952,0.2491922907253503,0.16948525400255243,0.6881962351432594,98.14536649429533,own_only,1137866,250.14921570000115,1.0407704999997804,791.1998500823975,50,20,5,0.5,2,42,True

@@ -1,0 +1,94 @@
+{
+  "configuration": {
+    "target": "pickups_yellow",
+    "condition": "with_other",
+    "fold": "4",
+    "params": {
+      "n_estimators": 50,
+      "max_depth": 20,
+      "min_samples_leaf": 5,
+      "max_features": 0.5,
+      "n_jobs": 2,
+      "random_state": 42,
+      "bootstrap": true
+    },
+    "features": [
+      "zone_id",
+      "borough",
+      "hour_of_week",
+      "month",
+      "hour",
+      "dow",
+      "is_weekend",
+      "is_holiday",
+      "is_near_holiday",
+      "y_lag_1",
+      "y_lag_2",
+      "y_lag_3",
+      "y_lag_24",
+      "y_lag_168",
+      "y_roll_3",
+      "y_roll_6",
+      "y_roll_24",
+      "y_roll_168",
+      "y_momentum",
+      "y_ratio_1_24",
+      "borough_others_lag_1",
+      "city_lag_1",
+      "nbr_lag_1",
+      "nbr_roll_3",
+      "nbr_roll_24",
+      "wx_temp_c",
+      "wx_temp_hot",
+      "wx_temp_cold",
+      "wx_precip_log",
+      "wx_precip_3h_log",
+      "wx_is_precip",
+      "wx_heavy_precip",
+      "wx_snow_3h",
+      "wx_wind_kmh",
+      "wx_humidity",
+      "other_lag_1",
+      "other_lag_24",
+      "other_lag_168",
+      "other_roll_24"
+    ],
+    "categorical": [
+      "zone_id",
+      "borough",
+      "hour_of_week",
+      "month"
+    ],
+    "feature_version": "v1",
+    "input_hashes": {
+      "features_v1_pickups_yellow.parquet": "62c64fbe0833f843d6690a25b09b1473fe2e86bc61566c9212f772be1e6ba6e8",
+      "evaluation_rows_v1.parquet": "3304b0d344fb8f7dbb9fe3d32ba0f954ee2d1401780b900b1bacd576f9e216ed"
+    },
+    "source_hashes": {
+      "src\\evaluate\\__init__.py": "b34ab2d50df6def1399e477538187868854fd59fa64a11c91240c3e8ab6ac228",
+      "src\\evaluate\\data.py": "3f2a12d8c1c9a4a448df814de4d87a93d44728830e9105bf11e097aa0cff581d",
+      "src\\evaluate\\plotting.py": "b629eca953e3ecaf8859a63bf6042294820562c1701952624d58225c0e59b849",
+      "src\\evaluate\\prepared.py": "e617944e6246ea7fcba456ab83344a431e0c3cc678525ca4aecd6488630c3d1b",
+      "src\\evaluate\\references.py": "922e2305bede93e4c066a562e8caef51cd2b3bef8b1cac47a2b8199bc3750ef2",
+      "src\\evaluate\\scoring.py": "b0d61f30bfd641275780f24e056ac5a513c0200146cfc65bc53931c5815d626a",
+      "src\\evaluate\\splits.py": "e675d97481621c36f62fd1aad8afa851ea28a969802ed246dfccd5f316c1d4d1"
+    },
+    "environment": {
+      "python": "3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]",
+      "sklearn": "1.6.1",
+      "pandas": "3.0.2",
+      "numpy": "2.3.3",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+      "cpu_count": 12,
+      "ram_bytes": 33408679936
+    },
+    "n_train": 1716362,
+    "n_validation": 194928
+  },
+  "outputs": {
+    "scores.csv": "588554db39d70800a976b45035cb5cd6035e6184abe436ea64ed48e95946ba54",
+    "predictions.parquet": "314b1d63feb011ce1b5b1d3ed69433f30aec5366d830617c4ae330a5faccdaf5"
+  },
+  "memory_note": "tracemalloc fit peak MiB; not full process RSS"
+}
